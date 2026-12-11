@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Code moved to the standard wrapper layout (`cli.py`, `client.py`,
+  `exceptions.py`, `sdmx_csv.py`): the Fire CLI (`NorgesBankCLI`, `main`,
+  `cli`) moved from `norgesbank/__main__.py` to `norgesbank/cli.py`, and the
+  SDMX-CSV helpers moved from `client.py` to `norgesbank/sdmx_csv.py`
+  (`_paired_csv`, `_long_frame` and `_tidy` are now `paired_csv`,
+  `long_frame` and `tidy_frame`); `python -m norgesbank` still works. The
+  console script now targets `norgesbank.cli:cli`. Public imports from
+  `norgesbank` are unchanged.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

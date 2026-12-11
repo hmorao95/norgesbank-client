@@ -19,7 +19,7 @@ import wrapkit.http
 from responses import matchers
 
 from norgesbank import NorgesBank
-from norgesbank.__main__ import _CLI_HANDLER_FLAG
+from norgesbank.cli import _CLI_HANDLER_FLAG
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

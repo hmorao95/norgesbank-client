@@ -23,9 +23,15 @@ Exceptions
 .. autoexception:: norgesbank.BotChallengeError
    :show-inheritance:
 
+SDMX-CSV helpers
+----------------
+
+.. automodule:: norgesbank.sdmx_csv
+   :members: paired_csv, long_frame, tidy_frame, SOURCE
+
 Command line
 ------------
 
-.. autofunction:: norgesbank.__main__.main
+.. autofunction:: norgesbank.cli.main
 
-.. autofunction:: norgesbank.__main__.cli
+.. autofunction:: norgesbank.cli.cli
