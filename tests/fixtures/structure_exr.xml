@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mes:Structure xmlns:mes="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/message" xmlns:str="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/structure" xmlns:com="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/common">
+  <mes:Header><mes:ID>SYNTHETIC</mes:ID><mes:Test>false</mes:Test><mes:Prepared>2026-12-11T12:00:00Z</mes:Prepared><mes:Sender id="NB"/></mes:Header>
+  <mes:Structures>
+    <str:Dataflows>
+      <str:Dataflow id="EXR" agencyID="NB" version="1.0" isFinal="false">
+        <com:Name xml:lang="en">Exchange rates</com:Name>
+        <str:Structure><Ref id="DSD_EXR" version="1.0" agencyID="NB" package="datastructure" class="DataStructure"/></str:Structure>
+      </str:Dataflow>
+    </str:Dataflows>
+    <str:Codelists>
+      <str:Codelist id="CL_FREQ" agencyID="NB" version="1.0">
+        <com:Name xml:lang="en">Frequency</com:Name>
+        <str:Code id="B"><com:Name xml:lang="en">Business</com:Name></str:Code>
+        <str:Code id="M"><com:Name xml:lang="en">Monthly</com:Name></str:Code>
+        <str:Code id="A"><com:Name xml:lang="en">Annual</com:Name></str:Code>
+      </str:Codelist>
+      <str:Codelist id="CL_CURRENCY" agencyID="NB" version="1.0">
+        <com:Name xml:lang="en">Currency</com:Name>
+        <str:Code id="USD"><com:Name xml:lang="en">US dollar</com:Name></str:Code>
+        <str:Code id="EUR"><com:Name xml:lang="en">Euro</com:Name></str:Code>
+        <str:Code id="JPY"><com:Name xml:lang="en">Japanese yen</com:Name></str:Code>
+        <str:Code id="NOK"><com:Name xml:lang="en">Norwegian krone</com:Name></str:Code>
+      </str:Codelist>
+      <str:Codelist id="CL_TENOR" agencyID="NB" version="1.0">
+        <com:Name xml:lang="en">Tenor</com:Name>
+        <str:Code id="SP"><com:Name xml:lang="en">Spot</com:Name></str:Code>
+      </str:Codelist>
+      <str:Codelist id="CL_UNIT_MULT" agencyID="NB" version="1.0">
+        <com:Name xml:lang="en">Unit multiplier</com:Name>
+        <str:Code id="0"><com:Name xml:lang="en">Units</com:Name></str:Code>
+        <str:Code id="2"><com:Name xml:lang="en">Hundreds</com:Name></str:Code>
+      </str:Codelist>
+    </str:Codelists>
+    <str:Concepts>
+      <str:ConceptScheme id="CS_NB" agencyID="NB" version="1.0">
+        <com:Name xml:lang="en">Norges Bank concepts</com:Name>
+        <str:Concept id="FREQ"><com:Name xml:lang="en">Frequency</com:Name></str:Concept>
+        <str:Concept id="BASE_CUR"><com:Name xml:lang="en">Base Currency</com:Name></str:Concept>
+        <str:Concept id="QUOTE_CUR"><com:Name xml:lang="en">Quote Currency</com:Name></str:Concept>
+        <str:Concept id="TENOR"><com:Name xml:lang="en">Tenor</com:Name></str:Concept>
+        <str:Concept id="TIME_PERIOD"><com:Name xml:lang="en">Time Period</com:Name></str:Concept>
+        <str:Concept id="OBS_VALUE"><com:Name xml:lang="en">Observation Value</com:Name></str:Concept>
+        <str:Concept id="UNIT_MULT"><com:Name xml:lang="en">Unit Multiplier</com:Name></str:Concept>
+      </str:ConceptScheme>
+    </str:Concepts>
+    <str:DataStructures>
+      <str:DataStructure id="DSD_EXR" agencyID="NB" version="1.0">
+        <com:Name xml:lang="en">Exchange rates</com:Name>
+        <str:DataStructureComponents>
+          <str:DimensionList id="DimensionDescriptor">
+            <str:Dimension id="FREQ" position="1">
+              <str:ConceptIdentity><Ref id="FREQ" maintainableParentID="CS_NB" maintainableParentVersion="1.0" agencyID="NB" class="Concept" package="conceptscheme"/></str:ConceptIdentity>
+              <str:LocalRepresentation><str:Enumeration><Ref id="CL_FREQ" version="1.0" agencyID="NB" package="codelist" class="Codelist"/></str:Enumeration></str:LocalRepresentation>
+            </str:Dimension>
+            <str:Dimension id="BASE_CUR" position="2">
+              <str:ConceptIdentity><Ref id="BASE_CUR" maintainableParentID="CS_NB" maintainableParentVersion="1.0" agencyID="NB" class="Concept" package="conceptscheme"/></str:ConceptIdentity>
+              <str:LocalRepresentation><str:Enumeration><Ref id="CL_CURRENCY" version="1.0" agencyID="NB" package="codelist" class="Codelist"/></str:Enumeration></str:LocalRepresentation>
+            </str:Dimension>
+            <str:Dimension id="QUOTE_CUR" position="3">
+              <str:ConceptIdentity><Ref id="QUOTE_CUR" maintainableParentID="CS_NB" maintainableParentVersion="1.0" agencyID="NB" class="Concept" package="conceptscheme"/></str:ConceptIdentity>
+              <str:LocalRepresentation><str:Enumeration><Ref id="CL_CURRENCY" version="1.0" agencyID="NB" package="codelist" class="Codelist"/></str:Enumeration></str:LocalRepresentation>
+            </str:Dimension>
+            <str:Dimension id="TENOR" position="4">
+              <str:ConceptIdentity><Ref id="TENOR" maintainableParentID="CS_NB" maintainableParentVersion="1.0" agencyID="NB" class="Concept" package="conceptscheme"/></str:ConceptIdentity>
+              <str:LocalRepresentation><str:Enumeration><Ref id="CL_TENOR" version="1.0" agencyID="NB" package="codelist" class="Codelist"/></str:Enumeration></str:LocalRepresentation>
+            </str:Dimension>
+            <str:TimeDimension id="TIME_PERIOD" position="5">
+              <str:ConceptIdentity><Ref id="TIME_PERIOD" maintainableParentID="CS_NB" maintainableParentVersion="1.0" agencyID="NB" class="Concept" package="conceptscheme"/></str:ConceptIdentity>
+            </str:TimeDimension>
+          </str:DimensionList>
+          <str:AttributeList id="AttributeDescriptor">
+            <str:Attribute id="UNIT_MULT" assignmentStatus="Mandatory">
+              <str:ConceptIdentity><Ref id="UNIT_MULT" maintainableParentID="CS_NB" maintainableParentVersion="1.0" agencyID="NB" class="Concept" package="conceptscheme"/></str:ConceptIdentity>
+              <str:LocalRepresentation><str:Enumeration><Ref id="CL_UNIT_MULT" version="1.0" agencyID="NB" package="codelist" class="Codelist"/></str:Enumeration></str:LocalRepresentation>
+              <str:AttributeRelationship><str:Dimension><Ref id="BASE_CUR"/></str:Dimension></str:AttributeRelationship>
+            </str:Attribute>
+          </str:AttributeList>
+          <str:MeasureList id="MeasureDescriptor">
+            <str:PrimaryMeasure id="OBS_VALUE">
+              <str:ConceptIdentity><Ref id="OBS_VALUE" maintainableParentID="CS_NB" maintainableParentVersion="1.0" agencyID="NB" class="Concept" package="conceptscheme"/></str:ConceptIdentity>
+            </str:PrimaryMeasure>
+          </str:MeasureList>
+        </str:DataStructureComponents>
+      </str:DataStructure>
+    </str:DataStructures>
+  </mes:Structures>
+</mes:Structure>

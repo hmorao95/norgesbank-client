@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mes:Structure xmlns:mes="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/message" xmlns:str="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/structure" xmlns:com="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/common">
+  <mes:Header><mes:ID>SYNTHETIC</mes:ID><mes:Test>false</mes:Test><mes:Prepared>2026-12-11T12:00:00Z</mes:Prepared><mes:Sender id="NB"/></mes:Header>
+  <mes:Structures>
+    <str:Constraints>
+      <str:ContentConstraint id="CC" agencyID="NB" version="1.0" type="Actual">
+        <com:Annotations>
+          <com:Annotation id="series_count"><com:AnnotationTitle>2</com:AnnotationTitle><com:AnnotationType>sdmx_metrics</com:AnnotationType></com:Annotation>
+        </com:Annotations>
+        <com:Name xml:lang="en">Availability</com:Name>
+        <str:ConstraintAttachment><str:Dataflow><Ref id="EXR" version="1.0" agencyID="NB" package="datastructure" class="Dataflow"/></str:Dataflow></str:ConstraintAttachment>
+        <str:CubeRegion include="true">
+          <com:KeyValue id="FREQ"><com:Value>B</com:Value></com:KeyValue>
+          <com:KeyValue id="BASE_CUR"><com:Value>USD</com:Value><com:Value>JPY</com:Value></com:KeyValue>
+          <com:KeyValue id="QUOTE_CUR"><com:Value>NOK</com:Value></com:KeyValue>
+          <com:KeyValue id="TENOR"><com:Value>SP</com:Value></com:KeyValue>
+          <com:KeyValue id="TIME_PERIOD"><com:TimeRange><com:StartPeriod isInclusive="true">1960-01-04T00:00:00</com:StartPeriod><com:EndPeriod isInclusive="true">2026-12-11T23:59:59</com:EndPeriod></com:TimeRange></com:KeyValue>
+        </str:CubeRegion>
+      </str:ContentConstraint>
+    </str:Constraints>
+  </mes:Structures>
+</mes:Structure>

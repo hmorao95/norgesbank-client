@@ -1,0 +1,122 @@
+"""Tests of the ``norgesbank`` command line (Fire), with mocked HTTP."""
+
+from __future__ import annotations
+
+import io
+import sys
+
+import pytest
+
+from norgesbank import __main__ as cli_module
+from norgesbank.__main__ import main
+from tests.conftest import add_route
+
+
+def test_data_csv(mocked, capsys):
+    """Check data csv."""
+    add_route("data/EXR/B.USD+JPY.NOK.SP", "exr_daily.csv")
+    text = main(["data", "EXR", "B.USD+JPY.NOK.SP", "--start", "2026", "--no-labels"])
+    assert text.splitlines()[0].startswith(
+        "key,freq,base_cur,quote_cur,tenor,time_period,date,obs_value"
+    )
+    assert "2026-01-05" in text
+    assert "Japanese yen" not in text
+
+
+def test_data_wide_flag_anywhere(mocked):
+    """Check data wide flag anywhere."""
+    add_route("data/EXR/B.USD+JPY.NOK.SP", "exr_daily.csv")
+    text = main(["data", "--wide", "EXR", "B.USD+JPY.NOK.SP", "--last-n", "2"])
+    assert text.splitlines()[0] == "date,B.JPY.NOK.SP,B.USD.NOK.SP"
+
+
+def test_data_to_file(mocked, tmp_path):
+    """Check data to file."""
+    add_route("data/EXR/all", "exr_daily.csv")
+    out = tmp_path / "rates.parquet"
+    assert (
+        main(["data", "EXR", "--tidy", "--out", str(out)]) == f"Wrote 4 rows to {out}"
+    )
+    assert out.exists()
+
+
+def test_shortcuts(mocked):
+    """Check shortcuts."""
+    add_route("data/EXR/B.USD+JPY.NOK.SP", "exr_daily.csv")
+    add_route("data/IR/B.KPRA", "ir_policy.csv")
+    add_route("data/SHORT_RATES/M.NOWA", "nowa.csv")
+    assert "NOK per 100 JPY" in main(["exchange-rates", "USD+JPY", "--tidy"])
+    assert "KPRA" in main(["policy-rate", "--start", "2026", "--last-n", "1"])
+    assert "NOWA" in main(["nowa", "--freq", "M", "--tidy"])
+
+
+def test_structure_commands(mocked):
+    """Check structure commands."""
+    add_route("dataflow/all/all/latest", "dataflows.xml")
+    add_route("dataflow/NB/EXR/latest", "structure_exr.xml")
+    add_route("availableconstraint/NB,EXR/all", "available_exr.xml")
+    assert "SHORT_RATES" in main(["dataflows", "--search", "rates"])
+    assert "BASE_CUR" in main(["dimensions", "EXR"])
+    assert main(["codes", "EXR", "base_cur", "--with-data"]).splitlines() == [
+        "code,name",
+        "USD,US dollar",
+        "JPY,Japanese yen",
+    ]
+
+
+def test_update_csv(mocked, tmp_path):
+    """Check update csv."""
+    add_route("data/EXR/B.USD.NOK.SP", "exr_daily.csv")
+    path = tmp_path / "usd.csv"
+    assert main(
+        ["update-csv", str(path), "EXR", "B.USD.NOK.SP", "--start", "2026"]
+    ) == (f"Added or revised 4 rows in {path}")
+    assert main(
+        ["update-csv", str(path), "EXR", "B.USD.NOK.SP", "--lookback-days", "5"]
+    ) == (f"Added or revised 0 rows in {path}")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["data", "EXR", "--last-n", "two"],
+        ["data", "EXR", "--start", "yesterday"],
+        ["--locale", "de", "dataflows"],
+    ],
+)
+def test_errors_exit_1(mocked, capsys, argv):
+    """Check errors exit 1."""
+    with pytest.raises(SystemExit) as info:
+        main(argv)
+    assert info.value.code == 1
+    assert capsys.readouterr().err.startswith("Error: ")
+
+
+def test_service_error_exit_1(mocked, capsys):
+    """Check service error exit 1."""
+    add_route(
+        "data/NOPE/all",
+        "No Dataflow exists for query : NOPE",
+        status=404,
+        content_type="text/plain",
+    )
+    with pytest.raises(SystemExit):
+        main(["data", "NOPE"])
+    assert "No Dataflow exists" in capsys.readouterr().err
+
+
+def test_cli_returns_none(monkeypatch):
+    """Check cli returns none."""
+    seen = []
+    monkeypatch.setattr(cli_module, "main", lambda: seen.append(1) or "text")
+    assert cli_module.cli() is None
+    assert seen == [1]
+
+
+def test_utf8_pipes(monkeypatch):
+    """Check utf8 pipes."""
+    out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "__stdout__", out)
+    monkeypatch.setattr(sys, "__stderr__", None)
+    cli_module._utf8_pipes()
+    assert out.encoding == "utf-8"

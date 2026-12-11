@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "norgesbank-client: A typed Python wrapper for Norges Bank's open data API"
+abstract: >-
+  A typed Python wrapper for Norges Bank's open data API (SDMX REST) that
+  lists the dataflows, describes their dimensions and codes, and fetches
+  exchange rates, the policy rate, NOWA and the other series as long, wide or
+  tidy pandas DataFrames.
+type: software
+authors:
+  - family-names: "Morão"
+    given-names: "Hugo"
+    email: "132693995+hmorao95@users.noreply.github.com"
+version: "0.1.0"
+date-released: "2026-12-11"
+license: MIT
+repository-code: "https://github.com/hmorao95/norgesbank-client"
+url: "https://github.com/hmorao95/norgesbank-client"
+keywords:
+  - norges bank
+  - norway
+  - central bank
+  - sdmx
+  - exchange rates
+  - time series

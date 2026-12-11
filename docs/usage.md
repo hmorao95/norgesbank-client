@@ -1,0 +1,183 @@
+# Usage
+
+
+```python
+from norgesbank import NorgesBank
+
+with NorgesBank() as nb:  # NorgesBank(locale="no") for Norwegian labels
+    # What is there
+    nb.dataflows()  # agency, flow, version, name, structure
+    nb.dimensions("EXR")  # FREQ, BASE_CUR, QUOTE_CUR, TENOR
+    nb.codes("EXR", "base_cur", search="dollar")
+    nb.codes("EXR", "base_cur", with_data=True)  # only codes with data
+    nb.build_key("EXR", {"freq": "B", "base_cur": ["USD", "EUR"]})  # 'B.USD+EUR..'
+
+    # Any series: the long frame, one row per series and observation
+    nb.data("EXR", "B.USD+EUR.NOK.SP", start="2024-01-01", end="2024-06-30")
+
+    # Side by side, or tidy
+    nb.data("EXR", "B.USD+EUR.NOK.SP", start="2024", wide=True)
+    nb.data("EXR", "B.USD+EUR.NOK.SP", last_n=20, tidy=True)
+
+    # Shortcuts
+    nb.exchange_rates("USD+EUR+JPY", start="2024", tidy=True)
+    nb.policy_rate(start="2020")  # the sight deposit rate
+    nb.nowa(last_n=5)
+
+    # Files
+    nb.to_csv("usd.csv", "EXR", "B.USD.NOK.SP", tidy=True)
+    nb.to_parquet("rates.parquet", "EXR", "B..NOK.SP", start="2020")
+    nb.update_csv("usd_tidy.csv", "EXR", "B.USD.NOK.SP")
+```
+
+What the arguments mean:
+
+- `flow` is a dataflow id (`EXR`, `IR`, `SHORT_RATES`, ...); `NB,EXR` and
+  `NB,EXR,1.0` work too. Every dataflow belongs to agency `NB`.
+- `key` holds one code per dimension, joined by dots: `B.USD.NOK.SP` is the
+  business-day spot rate of the US dollar in kroner. `+` joins alternatives
+  (`B.USD+EUR.NOK.SP`) and an empty part is any (`B..NOK.SP`); `None` or
+  `"all"` asks for everything. A mapping of dimension values works too (one
+  structure request, the first time). Codes are case-sensitive.
+- `start` and `end` take `2024`, `2024-Q2`, `2024-06`, `2024-06-03` or a
+  `datetime.date`; both are inclusive.
+- `first_n` / `last_n` keep the first or last observations of each series.
+
+## Shortcuts
+
+| Method | Request | Notes |
+|---|---|---|
+| `exchange_rates(currencies, start, end, freq="B")` | `EXR/{freq}.{currencies}.NOK.SP` | NOK per unit of the base currency; some (JPY, SEK, DKK, ...) per 100 units (`unit_mult` 2) |
+| `policy_rate(start, end, freq="B")` | `IR/{freq}.KPRA` | the key policy rate (sight deposit rate) |
+| `nowa(start, end, freq="B")` | `SHORT_RATES/{freq}.NOWA` | every NOWA series of the frequency |
+
+Government bond and bill yields and the other dataflows are reached through
+`data()`: list them with `dataflows()` and their codes with `dimensions()`
+and `codes()`.
+
+## Output shapes
+
+### Long (the default)
+
+| Column | Holds |
+|---|---|
+| `key` | the dimension codes joined by dots, `B.USD.NOK.SP` |
+| `freq`, `freq_label`, `base_cur`, `base_cur_label`, ... | each dimension's code and label, as text |
+| `time_period` | the period as published |
+| `date` | the period's first day (`datetime64[ns]`) |
+| `obs_value` | float |
+| `decimals`, `calculated`, `unit_mult`, `unit_mult_label`, `collection`, ... | the attributes, as text |
+
+Rows are sorted by key, then date. `labels=False` leaves the label columns
+out.
+
+### Wide
+
+`wide=True` gives `date` plus one float column per series key.
+
+### Tidy
+
+`tidy=True` returns `date`, the key's dimensions (string codes), `value`
+(float) and `unit`. `unit` is `UNIT_MEASURE` with `UNIT_MULT` folded in where
+the dataflow has them (`R`, `V millions`); for exchange rates it reads
+`NOK per USD` or `NOK per 100 JPY`. Rows are sorted by the dimensions, then
+date.
+
+### Polars
+
+With the extra installed (`pip install "norgesbank-client[polars]"`),
+`as_polars=True` on `data` returns a `polars.DataFrame`.
+
+### Incremental updates
+
+`update_csv(path, flow, key)` keeps a tidy CSV. The first run writes the
+whole extract (from `start`, if given). Later runs re-fetch from
+`lookback_days` (30 by default) before the earliest of the series' last
+stored dates, append new rows, overwrite revised values and keep the rest.
+An unchanged file is not touched. It returns the rows added or revised.
+
+## Cache
+
+There is no cache: every call asks the service, so you always get Norges
+Bank's current data. The only memos are in memory, per client: the dataflow
+list and the structures.
+
+## Request limits
+
+Norges Bank publishes no request limit for the API: its open-data pages
+(read 11 December 2026) name none, and `data.norges-bank.no/robots.txt` sets
+no `Crawl-delay` (`www.norges-bank.no/robots.txt` asks crawlers for five
+seconds). This client therefore sends at most **one request every two
+seconds** (`norgesbank.client.RATE_LIMIT`). Every request waits its turn,
+retries included. All clients in one Python process share the budget;
+separate processes are not coordinated.
+
+Failed requests (HTTP 429 and 5xx, dropped connections) are retried up to
+three times with a growing pause; a numeric `Retry-After` is waited out in
+full, up to two minutes. The site sits behind Cloudflare: a bot challenge
+raises `norgesbank.BotChallengeError` and is never worked around.
+
+To go slower, pass a lower rate; asking for more raises
+`wrapkit.http.RateLimitError` (a `ValueError`):
+
+```python
+NorgesBank(requests_per_second=0.2)  # one request every 5 s
+```
+
+## Command line
+
+The CLI is generated from the library with
+[python-fire](https://github.com/google/python-fire). Run `norgesbank --help`
+to see every subcommand (`python -m norgesbank` works too). Tables print as
+CSV; `--out FILE` writes CSV, Excel, Parquet or JSON by extension (a bare
+file name goes under `outputs/`).
+
+```bash
+# What is there
+norgesbank dataflows --search rates
+norgesbank dimensions EXR
+norgesbank codes EXR base_cur --with-data
+
+# Data
+norgesbank data EXR B.USD+EUR.NOK.SP --start 2024-01-01 --end 2024-06-30
+norgesbank data EXR B.USD.NOK.SP --last-n 10 --wide
+norgesbank data EXR B..NOK.SP --start 2024 --tidy --out rates.parquet
+
+# Shortcuts
+norgesbank exchange-rates USD+EUR --start 2024 --tidy
+norgesbank policy-rate --start 2020
+norgesbank nowa --last-n 5
+
+# Keep a tidy CSV current
+norgesbank update-csv usd.csv EXR B.USD.NOK.SP
+
+# Norwegian labels, progress on stderr and a full debug log
+norgesbank --locale no data EXR B.USD.NOK.SP --last-n 2 --log-level info --log-file nb.log
+```
+
+A service error or an invalid argument prints a one-line `Error: ...`
+message and exits with status 1; the traceback goes to the log. Output piped
+or redirected on Windows is UTF-8.
+
+## Logging
+
+The library logs to the `norgesbank` logger and stays silent until you
+attach a handler: each request and its HTTP status at `DEBUG`, one summary
+per fetch, export or update at `INFO`.
+
+```python
+import logging
+
+logging.basicConfig(format="%(asctime)s %(name)s %(levelname)s %(message)s")
+logging.getLogger("norgesbank").setLevel(logging.INFO)
+```
+
+## Errors
+
+Every package error derives from `norgesbank.NorgesBankError` (a
+`RuntimeError`), which is also raised for an answer that is not the SDMX
+message expected. A refused request raises `norgesbank.NorgesBankHTTPError`
+(with `status_code`, `url` and the service's message in `detail`); a bot
+challenge raises `norgesbank.BotChallengeError`. A query that matches no
+data returns an empty frame. Invalid arguments raise `ValueError`.
+

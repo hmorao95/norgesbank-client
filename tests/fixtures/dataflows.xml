@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mes:Structure xmlns:mes="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/message" xmlns:str="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/structure" xmlns:com="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/common">
+  <mes:Header><mes:ID>SYNTHETIC</mes:ID><mes:Test>false</mes:Test><mes:Prepared>2026-12-11T12:00:00Z</mes:Prepared><mes:Sender id="NB"/></mes:Header>
+  <mes:Structures>
+    <str:Dataflows>
+      <str:Dataflow id="EXR" agencyID="NB" version="1.0" isFinal="false">
+        <com:Name xml:lang="en">Exchange rates</com:Name>
+        <com:Name xml:lang="no">Valutakurser</com:Name>
+        <str:Structure><Ref id="DSD_EXR" version="1.0" agencyID="NB" package="datastructure" class="DataStructure"/></str:Structure>
+      </str:Dataflow>
+      <str:Dataflow id="IR" agencyID="NB" version="1.0" isFinal="false">
+        <com:Name xml:lang="en">Interest rates</com:Name>
+        <str:Structure><Ref id="DSD_IR" version="1.0" agencyID="NB" package="datastructure" class="DataStructure"/></str:Structure>
+      </str:Dataflow>
+      <str:Dataflow id="SHORT_RATES" agencyID="NB" version="1.0" isFinal="false">
+        <com:Name xml:lang="en">Short-term interest rates</com:Name>
+        <str:Structure><Ref id="DSD_SHORT_RATES" version="1.0" agencyID="NB" package="datastructure" class="DataStructure"/></str:Structure>
+      </str:Dataflow>
+    </str:Dataflows>
+  </mes:Structures>
+</mes:Structure>
