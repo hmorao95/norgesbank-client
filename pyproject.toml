@@ -37,7 +37,7 @@ Issues = "https://github.com/hmorao95/norgesbank-client/issues"
 [project.scripts]
 # cli(), not main(): main returns the command's value, which sys.exit in the
 # console-script wrapper would echo to stderr and turn into exit status 1.
-norgesbank = "norgesbank.__main__:cli"
+norgesbank = "norgesbank.cli:cli"
 [project.optional-dependencies]
 # as_polars=True output; pyarrow (for the conversion) is already a runtime dependency.
 polars = [
@@ -200,7 +200,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"src/norgesbank/__main__.py" = [
+"src/norgesbank/cli.py" = [
     "any-type", # main() returns whatever the Fire-dispatched subcommand returns
 ]
 "examples/*" = [

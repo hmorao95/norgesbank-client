@@ -5,13 +5,12 @@ at ``https://data.norges-bank.no/api`` (a Fusion Registry): the dataflow list,
 a dataflow's structure, the codes that have data, and the data themselves,
 returned as the long, wide or tidy :class:`pandas.DataFrame` shared with the
 author's other SDMX wrappers. Parsing is :mod:`wrapkit.sdmx`'s; this module
-builds the requests, unpacks Norges Bank's labelled SDMX-CSV and maps errors.
+builds the requests and maps errors; :mod:`norgesbank.sdmx_csv` unpacks Norges
+Bank's labelled SDMX-CSV.
 """
 
 from __future__ import annotations
 
-import csv
-import io
 import numbers
 import re
 from importlib import metadata
@@ -33,6 +32,8 @@ from norgesbank.exceptions import (
     NorgesBankError,
     NorgesBankHTTPError,
 )
+from norgesbank.sdmx_csv import SOURCE as _SOURCE
+from norgesbank.sdmx_csv import long_frame, tidy_frame
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -75,7 +76,6 @@ RETRY_POLICY = RetryPolicy(max_retries=3)
 # public and keyless, so there is nothing to redact.
 _log = package_logger("norgesbank")
 
-_SOURCE = "Norges Bank"
 _REPO = "https://github.com/hmorao95/norgesbank-client"
 
 # A 404 body meaning "nothing matches the query" rather than "no such
@@ -84,13 +84,6 @@ _REPO = "https://github.com/hmorao95/norgesbank-client"
 _NO_DATA = re.compile(
     r"no\s+(?:results|data|records)\s+(?:found|for)|norecordsfound", re.IGNORECASE
 )
-
-# SDMX-CSV 2.0 with ``labels=both``, as ``format=sdmx-csv`` answers: a header
-# cell is ``ID:Name``, a coded cell ``CODE: Name`` and the dataflow cell
-# ``NB:EXR(1.0): Exchange rates``.
-_CODED = re.compile(r"^([A-Za-z0-9_@$\-.]+): (.*)$", re.DOTALL)
-_STRUCTURE_ID = re.compile(r"^(.+?\([^)]*\)): (.*)$", re.DOTALL)
-_LEAD = ("STRUCTURE", "STRUCTURE_ID", "STRUCTURE_NAME", "ACTION")
 
 # Markup in an error body, removed for the one-line message.
 _TAGS = re.compile(r"<[^>]+>")
@@ -578,12 +571,12 @@ class NorgesBank:
         text = self._request(
             f"data/{_data_ref(ref)}/{key_text}", params, missing_ok=True
         )
-        long = _long_frame(text or "", labels=labels)
+        long = long_frame(text or "", labels=labels)
         _log.info("Fetched %d observations of %s/%s", len(long), ref.id, key_text)
         if wide:
             result = sdmx.to_wide(long)
         elif tidy:
-            result = _tidy(long)
+            result = tidy_frame(long)
         else:
             result = long
         return _to_polars(result, "norgesbank-client") if as_polars else result
@@ -918,152 +911,6 @@ def _detail(text: str) -> str:
     """
     plain = _SPACES.sub(" ", _TAGS.sub(" ", text)).strip()
     return plain[:_DETAIL_CHARS]
-
-
-def _split(cell: str, pattern: re.Pattern[str]) -> tuple[str, str]:
-    """Split a labelled cell into its code and label.
-
-    Args:
-        cell: ``CODE: Name``, or a plain value.
-        pattern: The pattern with the code and label groups.
-
-    Returns:
-        The code and label (an empty label for a plain value).
-    """
-    if m := pattern.match(cell):
-        return m[1], m[2]
-    return cell, ""
-
-
-def _paired_csv(text: str) -> str:
-    """Rewrite ``labels=both`` SDMX-CSV 2.0 as one code and one label column each.
-
-    Norges Bank's ``format=sdmx-csv`` heads each component ``ID:Name`` and
-    writes a coded value as ``CODE: Name`` in one cell. :mod:`wrapkit.sdmx`
-    reads labels in a column of their own, so each component becomes two
-    columns (code, label) and the dataflow cell becomes ``STRUCTURE_ID`` and
-    ``STRUCTURE_NAME``. A column is coded when every one of its filled cells
-    reads ``CODE: Name``; the period, the value and free text are kept whole
-    with an empty label.
-
-    Args:
-        text: The CSV body.
-
-    Returns:
-        SDMX-CSV 2.0 with a label column after every component (empty for an
-        empty body).
-
-    Raises:
-        NorgesBankError: If the body is not SDMX-CSV 2.0.
-    """
-    rows = [row for row in csv.reader(io.StringIO(text)) if row]
-    if not rows:
-        return ""
-    header = [cell.strip() for cell in rows[0]]
-    if header[0] != _LEAD[0]:
-        msg = f"Unexpected answer from {_SOURCE} (not SDMX-CSV): {','.join(header)[:200]!r}"
-        raise NorgesBankError(msg)
-    lead = 1
-    while lead < len(header) and header[lead] in _LEAD[1:]:
-        lead += 1
-    action = header.index("ACTION") if "ACTION" in header[:lead] else None
-    body = [row + [""] * (len(header) - len(row)) for row in rows[1:]]
-    coded = [
-        bool(filled := [row[i] for row in body if row[i]])
-        and all(_CODED.match(c) for c in filled)
-        for i in range(len(header))
-    ]
-    out = io.StringIO()
-    writer = csv.writer(out, lineterminator="\n")
-    names: list[str] = []
-    for cell in header[lead:]:
-        cid, _, name = cell.partition(":")
-        names += [cid.strip(), name.strip() or cid.strip()]
-    writer.writerow([*_LEAD, *names])
-    writer.writerows(_paired_row(row, lead, action, coded) for row in body)
-    return out.getvalue()
-
-
-def _paired_row(
-    row: Sequence[str], lead: int, action: int | None, coded: Sequence[bool]
-) -> list[str]:
-    """Rewrite one row of a ``labels=both`` answer (see :func:`_paired_csv`).
-
-    Args:
-        row: The row, padded to the header's length.
-        lead: The number of leading columns.
-        action: The position of ``ACTION``, if there is one.
-        coded: Whether each column holds ``CODE: Name`` cells.
-
-    Returns:
-        The leading cells (structure, id, name, action), then a code and a
-        label per component.
-    """
-    structure_id, structure_name = _split(row[1] if lead > 1 else "", _STRUCTURE_ID)
-    cells = [
-        row[0],
-        structure_id,
-        structure_name,
-        row[action] if action is not None else "",
-    ]
-    for i in range(lead, len(row)):
-        cells += _split(row[i], _CODED) if coded[i] else [row[i], ""]
-    return cells
-
-
-def _long_frame(text: str, *, labels: bool) -> pd.DataFrame:
-    """Build the typed long frame from a ``format=sdmx-csv`` answer.
-
-    Args:
-        text: The CSV body (empty for no data).
-        labels: Keep the label columns.
-
-    Returns:
-        The long frame, sorted by key then date (empty for no data). Label
-        columns that are empty throughout (free-text attributes) are dropped.
-    """
-    frame, _ = sdmx.typed_frame(
-        _paired_csv(text), paired=True, source=_SOURCE, error=NorgesBankError
-    )
-    if frame.empty:
-        return frame
-    drop = [
-        c
-        for c in frame.columns
-        if c.endswith(sdmx.LABEL) and (not labels or frame[c].isna().all())
-    ]
-    return frame.drop(columns=drop)
-
-
-def _tidy(long: pd.DataFrame) -> pd.DataFrame:
-    """Reshape a long frame to the tidy shape.
-
-    ``unit`` is ``UNIT_MEASURE`` with ``UNIT_MULT`` folded in, where the
-    dataflow has them. Exchange rates (``BASE_CUR`` and ``QUOTE_CUR``) read
-    ``NOK per USD`` or, with a multiplier, ``NOK per 100 JPY``.
-
-    Args:
-        long: The typed long frame.
-
-    Returns:
-        The tidy frame.
-    """
-    if (
-        not long.empty
-        and {"base_cur", "quote_cur"} <= set(long.columns)
-        and "unit_measure" not in long.columns
-    ):
-        long = long.copy()
-        mult = (
-            long["unit_mult"]
-            if "unit_mult" in long.columns
-            else pd.Series("0", index=long.index)
-        )
-        power = pd.to_numeric(mult, errors="coerce").fillna(0).astype(int)
-        per = power.map(lambda p: "" if p == 0 else f"{10**p} ")
-        long["unit_measure"] = long["quote_cur"] + " per " + per + long["base_cur"]
-        long = long.drop(columns=["unit_mult"], errors="ignore")
-    return sdmx.to_tidy(long)
 
 
 def _lookback_start(path: Path, days: int) -> dt.date | None:

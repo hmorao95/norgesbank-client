@@ -17,14 +17,18 @@ python-fire CLI. There is no response cache.
 Layout:
 
 - `src/norgesbank/`: the package.
-  - `client.py`: `NorgesBank`, the whole HTTP and data layer, plus the
-    SDMX-CSV unpacking (`_paired_csv`), the tidy unit of exchange rates and
-    the look-back of `update_csv`.
+  - `client.py`: `NorgesBank`, the whole HTTP and data layer (the only
+    module that makes requests), plus the look-back of `update_csv`.
+  - `sdmx_csv.py`: pure helpers, no HTTP: the SDMX-CSV unpacking
+    (`paired_csv`), the typed long frame (`long_frame`) and the tidy shape
+    with the exchange-rate unit (`tidy_frame`).
   - `exceptions.py`: `NorgesBankError` and its subclasses.
-  - `__main__.py`: the Fire CLI (`NorgesBankCLI`; `main`, which returns the
+  - `cli.py`: the Fire CLI (`NorgesBankCLI`; `main`, which returns the
     command's value for callers and tests; `cli`, the console-script entry
     point, which returns `None` so a successful command exits 0 and switches
-    piped output to UTF-8); also enables `python -m norgesbank`.
+    piped output to UTF-8).
+  - `__main__.py`: only calls `norgesbank.cli.cli`, so
+    `python -m norgesbank` works.
   - `__init__.py`: re-exports the public API; `py.typed` marks it typed.
 - `tests/`: network-mocked pytest suite, plus one test marked `live`.
   `tests/fixtures/` holds synthetic answers in the API's shape (see its
@@ -135,7 +139,7 @@ live` or the CLI. Items below are marked **verified** (seen live) or
     (`2026-12-10`, `9.8093`, `4`, `false`); `STRUCTURE_ID` reads
     `NB:EXR(1.0): Exchange rates`; `ACTION` is `I`. Decimal point.
     `wrapkit.sdmx` does not read this form (it expects separate label
-    columns), so `_paired_csv` rewrites it to one code and one label column
+    columns), so `sdmx_csv.paired_csv` rewrites it to one code and one label column
     per component and `typed_frame(paired=True)` parses it.
   - `format=excel-both`, `excel-ts`, `csv-ts` exist (Norges Bank's guide).
   - `startPeriod`, `endPeriod` (documented, `2023-05-15`),
@@ -188,7 +192,7 @@ the body's text, markup removed, as `detail`.
 - The autouse fixtures record wrapkit's sleeps and reset the shared throttle,
   so the 2 s spacing costs nothing.
 - New fixtures: synthetic, small, listed in `tests/fixtures/NOTICE.md`.
-- CLI tests drive `norgesbank.__main__.main([...])` with an argv list.
+- CLI tests drive `norgesbank.cli.main([...])` with an argv list.
 - `uv run pytest -m live` runs one smoke test against the real API (two
   requests); CI does not. Only the owner runs it (see robots.txt above).
 

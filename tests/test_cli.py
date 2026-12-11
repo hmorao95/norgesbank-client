@@ -7,8 +7,8 @@ import sys
 
 import pytest
 
-from norgesbank import __main__ as cli_module
-from norgesbank.__main__ import main
+from norgesbank import cli as cli_module
+from norgesbank.cli import main
 from tests.conftest import add_route
 
 

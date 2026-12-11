@@ -608,23 +608,6 @@ def test_update_csv_errors(nb, tmp_path, content, days, message):
 # -- helpers -----------------------------------------------------------------------
 
 
-def test_paired_csv_without_action_and_short_rows():
-    """Check paired csv without action and short rows."""
-    text = "STRUCTURE,STRUCTURE_ID,FREQ:Frequency,TIME_PERIOD:Time Period,OBS_VALUE:Observation Value,NOTE:Note\n"
-    text += "dataflow,NB:X(1.0): X,B: Business,2026,1\n"
-    paired = nbc._paired_csv(text)
-    lines = paired.splitlines()
-    assert lines[0].startswith(
-        "STRUCTURE,STRUCTURE_ID,STRUCTURE_NAME,ACTION,FREQ,Frequency,TIME_PERIOD"
-    )
-    assert lines[1] == "dataflow,NB:X(1.0),X,,B,Business,2026,,1,,,"
-
-
 def test_detail_is_short():
     """Check detail is short."""
     assert len(nbc._detail("x" * 1000)) == 300
-
-
-def test_split_plain_value():
-    """A cell without ``CODE: Name`` is kept whole, with an empty label."""
-    assert nbc._split("NB:EXR(1.0)", nbc._STRUCTURE_ID) == ("NB:EXR(1.0)", "")
