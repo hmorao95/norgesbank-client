@@ -17,6 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `long_frame` and `tidy_frame`); `python -m norgesbank` still works. The
   console script now targets `norgesbank.cli:cli`. Public imports from
   `norgesbank` are unchanged.
+- Repository practices for contributors: pre-commit hooks are pinned to
+  commit SHAs and now also check `pyproject.toml` (validate-pyproject),
+  `uv.lock` (uv-lock) and the workflows (zizmor, actionlint,
+  check-github-workflows); `.gitattributes` stores text with LF endings;
+  `.editorconfig` and a pull request template were added; `CLAUDE.md` now
+  only points to `AGENTS.md`, which gains "Writing for human readers" and
+  "Code review" sections.
+
+### Security
+
+- The workflows' `actions/checkout` steps set `persist-credentials: false`,
+  so the job token is not left in the checkout, and Dependabot waits until a
+  release is 7 days old before proposing it (`cooldown`).
 
 ## [0.1.0] - 2026-12-11
 

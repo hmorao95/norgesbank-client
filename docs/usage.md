@@ -180,4 +180,3 @@ message expected. A refused request raises `norgesbank.NorgesBankHTTPError`
 (with `status_code`, `url` and the service's message in `detail`); a bot
 challenge raises `norgesbank.BotChallengeError`. A query that matches no
 data returns an empty frame. Invalid arguments raise `ValueError`.
-
