@@ -33,7 +33,7 @@ Layout:
 - `tests/`: network-mocked pytest suite, plus one test marked `live`.
   `tests/fixtures/` holds synthetic answers in the API's shape (see its
   `NOTICE.md`).
-- `docs/`: the Sphinx site (built in CI, not deployed).
+- `docs/`: the Sphinx site (built in CI, published to GitHub Pages).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
 from PyPI (`wrapkit>=0.5,<0.6`): SDMX parsing (`wrapkit.sdmx`: dataflow
