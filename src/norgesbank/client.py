@@ -13,16 +13,16 @@ from __future__ import annotations
 
 import numbers
 import re
-from importlib import metadata
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast, overload
+from typing import TYPE_CHECKING, Any, Literal, cast, overload, override
 from urllib.parse import urlsplit
 
 import pandas as pd
 import requests
 from wrapkit import sdmx
+from wrapkit.client import BaseClient
 from wrapkit.frames import as_polars as _to_polars
-from wrapkit.http import RateLimit, RetryPolicy, Throttle, get_with_retries, user_agent
+from wrapkit.http import RateLimit, RetryPolicy
 from wrapkit.incremental import read_existing, select_new, upsert
 from wrapkit.io import write_frame
 from wrapkit.log import package_logger
@@ -38,7 +38,6 @@ from norgesbank.sdmx_csv import long_frame, tidy_frame
 if TYPE_CHECKING:
     import datetime as dt
     from collections.abc import Mapping, Sequence
-    from typing import Self
 
     import polars as pl
 
@@ -91,20 +90,11 @@ _SPACES = re.compile(r"\s+")
 _DETAIL_CHARS = 300
 
 
-def _version() -> str:
-    """Return the installed version, for the User-Agent.
-
-    Returns:
-        The distribution's version, or ``0.0.0`` when it is not installed.
-    """
-    try:
-        return metadata.version("norgesbank-client")
-    except metadata.PackageNotFoundError:  # pragma: no cover - running from a checkout
-        return "0.0.0"
-
-
-class NorgesBank:
+class NorgesBank(BaseClient):
     """A thin, typed wrapper over Norges Bank's open data API.
+
+    The session, the User-Agent, the timeout, the throttle and the retries
+    come from :class:`wrapkit.client.BaseClient`.
 
     Example:
         >>> nb = NorgesBank()
@@ -117,6 +107,18 @@ class NorgesBank:
         with NorgesBank() as nb:
             nb.policy_rate(start="2020")
     """
+
+    distribution = "norgesbank-client"
+    project_url = _REPO
+    default_base_url = DEFAULT_BASE_URL
+    default_timeout = DEFAULT_TIMEOUT
+    rate_limit = RATE_LIMIT
+    retry_policy = RETRY_POLICY
+    logger = _log
+    error_class = NorgesBankError
+    # The client's User-Agent is sent with every request, also on a session
+    # the caller passed in.
+    force_user_agent = True
 
     def __init__(
         self,
@@ -152,41 +154,63 @@ class NorgesBank:
             msg = f"locale must be one of {', '.join(LOCALES)}, got {locale!r}."
             raise ValueError(msg)
         self.locale = language
-        # Strip a trailing slash so path joins never produce a double slash.
-        self.base_url = base_url.rstrip("/")
-        self.timeout = timeout
-        self._session = session or requests.Session()
-        self._owns_session = session is None
-        # Sent with every request, also on a session the caller passed in.
-        self._headers = {
-            "User-Agent": user_agent("norgesbank-client", _version(), _REPO)
-        }
-        # One throttle per host, shared by every client in the process, gates
-        # every network request (retries included).
-        self._throttle = Throttle(
-            requests_per_second,
-            _log,
-            limit=RATE_LIMIT,
-            key=urlsplit(self.base_url).netloc or self.base_url,
+        # BaseClient owns the session (closed by close() and ``with`` when it
+        # created it), the User-Agent and the throttle: one per host, shared
+        # by every client in the process, gating every network request
+        # (retries included).
+        super().__init__(
+            # Strip a trailing slash so path joins never produce a double slash.
+            base_url=base_url.rstrip("/"),
+            timeout=timeout,
+            session=session,
+            requests_per_second=requests_per_second,
         )
         # In-memory memos, per client: never written to disk.
         self._flows: pd.DataFrame | None = None
         self._structures: dict[tuple[str, str, str | None], sdmx.Structure] = {}
 
-    def __enter__(self) -> Self:
-        """Return ``self`` for use in a ``with`` block."""
-        return self
+    @override
+    def _repr_fields(self) -> dict[str, object]:
+        """Show the locale and the timeout in ``repr``.
 
-    def __exit__(self, *_exc: object) -> None:
-        """Close the session on context-manager exit."""
-        self.close()
+        Returns:
+            ``locale``, then BaseClient's fields (``timeout``).
+        """
+        return {"locale": self.locale, **super()._repr_fields()}
 
-    def close(self) -> None:
-        """Close the underlying HTTP session if this client created it."""
-        if self._owns_session:
-            self._session.close()
+    @override
+    def _throttle_key(self) -> str | None:
+        """Share the throttle by the base URL's host and port.
+
+        Returns:
+            The base URL's ``host[:port]``, or the base URL itself when it
+            has none.
+        """
+        return urlsplit(self.base_url).netloc or self.base_url
 
     # -- low-level ---------------------------------------------------------
+
+    @override
+    def _check(self, resp: requests.Response, label: str) -> None:
+        """Turn a bot challenge or a refused request into the package's error.
+
+        A 404 that means "no data" passes: whether it is an error depends on
+        the call (see :meth:`_request`).
+
+        Args:
+            resp: The answer, decoded as UTF-8.
+            label: The path below the base URL.
+
+        Raises:
+            BotChallengeError: If the CDN answered with a bot challenge.
+            NorgesBankHTTPError: If the status is not a success code.
+        """
+        del label
+        if _is_challenge(resp):
+            raise BotChallengeError(resp.url)
+        if resp.ok or _no_data(resp):
+            return
+        raise NorgesBankHTTPError(resp.status_code, resp.url, _detail(_body(resp)))
 
     def _request(
         self,
@@ -197,8 +221,9 @@ class NorgesBank:
     ) -> str | None:
         """Perform a GET request and return the body as text.
 
-        Every request goes through here: the throttle, retries, UTF-8
-        decoding, bot-challenge detection and error mapping.
+        Every request goes through here and ``BaseClient._send``: the
+        throttle, retries, UTF-8 decoding, bot-challenge detection and error
+        mapping (:meth:`_check`).
 
         Args:
             path: The path below the base URL (``data/EXR/B.USD.NOK.SP``).
@@ -209,34 +234,15 @@ class NorgesBank:
             The body (without a byte-order mark), or ``None`` for "no data".
 
         Raises:
-            BotChallengeError: If the CDN answered with a bot challenge.
             NorgesBankHTTPError: If the status is not a success code.
         """
-        url = f"{self.base_url}/{path}"
-        response = get_with_retries(
-            self._session,
-            url,
-            policy=RETRY_POLICY,
-            throttle=self._throttle,
-            logger=_log,
-            label=path,
-            params=dict(params or {}),
-            headers=self._headers,
-            timeout=self.timeout,
-        )
-        # The service declares UTF-8; pin it so labels never depend on guessing.
-        response.encoding = "utf-8"
-        if _is_challenge(response):
-            raise BotChallengeError(response.url)
-        text = response.text.removeprefix("\ufeff")
-        if (
-            response.status_code == requests.codes.not_found
-            and missing_ok
-            and _NO_DATA.search(text)
-        ):
-            _log.debug("No data for %s", path)
-            return None
+        response = self._send("GET", path, params=dict(params or {}), label=path)
+        text = _body(response)
         if not response.ok:
+            # Only a "no data" 404 gets past _check.
+            if missing_ok:
+                _log.debug("No data for %s", path)
+                return None
             raise NorgesBankHTTPError(response.status_code, response.url, _detail(text))
         return text
 
@@ -898,6 +904,32 @@ def _is_challenge(response: requests.Response) -> bool:
         return False
     head = response.text[:4000]
     return "Just a moment" in head or "challenge-platform" in head
+
+
+def _body(response: requests.Response) -> str:
+    """Return an answer's text without a byte-order mark.
+
+    Args:
+        response: The answer, decoded as UTF-8.
+
+    Returns:
+        The body.
+    """
+    return response.text.removeprefix("\ufeff")
+
+
+def _no_data(response: requests.Response) -> bool:
+    """Tell whether an answer is a 404 that means "nothing matches the query".
+
+    Args:
+        response: The answer.
+
+    Returns:
+        Whether it is such a 404, rather than "no such dataflow".
+    """
+    return response.status_code == requests.codes.not_found and bool(
+        _NO_DATA.search(_body(response))
+    )
 
 
 def _detail(text: str) -> str:

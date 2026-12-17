@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `NorgesBank` is built on wrapkit's `BaseClient` (`wrapkit.client`), which
+  now provides the session handling, `close()` and `with`, the User-Agent,
+  the timeout, the throttle and the retries; this needs wrapkit 0.7
+  (`wrapkit>=0.7,<0.8`). The constructor, methods, return values,
+  exceptions and their messages, the rate limit, the User-Agent and the CLI
+  are unchanged. Small differences:
+  - `repr(client)` shows the settings (`NorgesBank(locale='en',
+    timeout=60.0)`);
+  - the client gains `session`, `user_agent` and `retries` attributes;
+  - `base_url=""` now means the default base URL;
+  - each request is also logged at `DEBUG` before it is sent (`GET` with
+    the path and the query), ahead of the `HTTP` status line;
+  - a connection error is re-raised as the same `requests` exception type,
+    without the original chained to it.
 - Require wrapkit 0.7 (`wrapkit>=0.7,<0.8`).
 - Require wrapkit 0.6 (`wrapkit>=0.6,<0.7`), whose `write_frame`
   refuses Excel output to a `.xls` name instead of writing an `.xlsx`
