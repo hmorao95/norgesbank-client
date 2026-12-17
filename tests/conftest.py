@@ -7,22 +7,22 @@ an unregistered URL fails the test, so nothing reaches the network.
 
 from __future__ import annotations
 
-import logging
-import time
 from pathlib import Path
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
 import responses
-import wrapkit.http
 from responses import matchers
+from wrapkit.testing import cli_logger_fixture
 
 from norgesbank import NorgesBank
 from norgesbank.cli import _CLI_HANDLER_FLAG
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+# wrapkit's fixtures: a fresh throttle history and recorded sleeps.
+pytest_plugins = ["wrapkit.testing"]
 
 # Root URL every mocked route is registered against.
 BASE = "https://data.norges-bank.no/api"
@@ -90,20 +90,12 @@ def nb(mocked: responses.RequestsMock) -> Iterator[NorgesBank]:
         yield instance
 
 
-@pytest.fixture(autouse=True)
-def _reset_package_logger() -> Iterator[None]:
-    """Undo any CLI logging setup a test made, so tests stay independent."""
-    yield
-    log = logging.getLogger("norgesbank")
-    for handler in list(log.handlers):
-        if getattr(handler, _CLI_HANDLER_FLAG, False):
-            log.removeHandler(handler)
-            handler.close()
-    log.setLevel(logging.NOTSET)
+# Undo any CLI logging setup a test made, so tests stay independent.
+_reset_package_logger = cli_logger_fixture("norgesbank", _CLI_HANDLER_FLAG)
 
 
 @pytest.fixture(autouse=True)
-def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+def sleeps(wrapkit_fresh_throttles: None, wrapkit_sleeps: list[float]) -> list[float]:
     """Record wrapkit's throttle and retry sleeps instead of sleeping.
 
     The throttle's request history is shared per host across clients, so it
@@ -112,10 +104,4 @@ def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     Returns:
         The seconds each sleep asked for, in order.
     """
-    recorded: list[float] = []
-    fake_time = SimpleNamespace(
-        sleep=recorded.append, monotonic=time.monotonic, time=time.time
-    )
-    monkeypatch.setattr(wrapkit.http, "time", fake_time)
-    monkeypatch.setattr(wrapkit.http, "_SHARED", {})
-    return recorded
+    return wrapkit_sleeps

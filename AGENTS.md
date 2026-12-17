@@ -17,8 +17,9 @@ python-fire CLI. There is no response cache.
 Layout:
 
 - `src/norgesbank/`: the package.
-  - `client.py`: `NorgesBank`, the whole HTTP and data layer (the only
-    module that makes requests), plus the look-back of `update_csv`.
+  - `client.py`: `NorgesBank` (a subclass of wrapkit's `BaseClient`), the
+    whole HTTP and data layer (the only module that makes requests), plus
+    the look-back of `update_csv`.
   - `sdmx_csv.py`: pure helpers, no HTTP: the SDMX-CSV unpacking
     (`paired_csv`), the typed long frame (`long_frame`) and the tidy shape
     with the exchange-rate unit (`tidy_frame`).
@@ -39,13 +40,24 @@ Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
 from PyPI (`wrapkit>=0.7,<0.8`): SDMX parsing (`wrapkit.sdmx`: dataflow
 references and keys, period labels and bounds, SDMX-ML and SDMX-JSON
 structure and availability messages, SDMX-CSV to the typed long frame,
-`to_wide` / `to_tidy`), the package logger and CLI logging, the CLI runner,
-retries, the throttle and the User-Agent, polars conversion, the
+`to_wide` / `to_tidy`), the client base class (`wrapkit.client.BaseClient`:
+the session, `close` and `with`, the User-Agent, the base URL, the timeout,
+the throttle and the retries), the package logger and CLI logging, the CLI
+runner, polars conversion, the
 incremental helpers and every file write (`wrapkit.io.write_frame`). Fix
 shared bugs there, release it to PyPI, then raise the bound here. What stays
 here: request building, error mapping and bot-challenge detection, the
 rewrite of Norges Bank's `ID: Name` SDMX-CSV cells into separate code and
 label columns, the exchange-rate unit and the CLI.
+
+`NorgesBank` declares its settings as `BaseClient` class attributes
+(`RATE_LIMIT`, `RETRY_POLICY`, the logger, `NorgesBankError`, and
+`force_user_agent = True`, so the client's User-Agent is sent even through a
+caller's session) and overrides documented hooks only: `_check` (bot
+challenges and `NorgesBankHTTPError`, letting a "no data" 404 through to
+`_request`), `_throttle_key` (the base URL's `host[:port]`) and
+`_repr_fields` (the locale). It exposes no `cache_dir`, so wrapkit's cache
+stays off.
 
 ## Setup
 
@@ -183,9 +195,10 @@ the body's text, markup removed, as `detail`.
 - **Typing**: `mypy --strict` and `ty check` must pass; annotate everything.
 - **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff
   `EM`). Package errors derive from `NorgesBankError`.
-- **HTTP**: every request goes through `NorgesBank._request`: the shared
-  `Throttle` (`RATE_LIMIT`), wrapkit's `get_with_retries`, the User-Agent,
-  UTF-8, bot challenges, "no data" (`missing_ok`) and error mapping.
+- **HTTP**: every request goes through `NorgesBank._request`, which sends it
+  with `BaseClient._send` (the shared throttle at `RATE_LIMIT`, the retries,
+  the User-Agent, UTF-8 and `_check`: bot challenges and error mapping) and
+  handles "no data" (`missing_ok`).
 - **No caching**: never store API answers on disk. The only memos are in
   memory, per client: the dataflow list and the structures.
 - **Imports**: fire is imported lazily (inside wrapkit's `run`).
@@ -224,8 +237,10 @@ the body's text, markup removed, as `detail`.
 - Never hit the network. Register answers with `tests/conftest.py`'s
   `add_route` (the `mocked` fixture activates `responses`; unregistered URLs
   fail the test). The `nb` fixture is a client.
-- The autouse fixtures record wrapkit's sleeps and reset the shared throttle,
-  so the 2 s spacing costs nothing.
+- `tests/conftest.py` loads `wrapkit.testing` (`pytest_plugins`); the
+  autouse fixtures record wrapkit's sleeps (`wrapkit_sleeps`), reset the
+  shared throttle (`wrapkit_fresh_throttles`) and undo the CLI's logging
+  setup (`cli_logger_fixture`), so the 2 s spacing costs nothing.
 - New fixtures: synthetic, small, listed in `tests/fixtures/NOTICE.md`.
 - CLI tests drive `norgesbank.cli.main([...])` with an argv list.
 - `uv run pytest -m live` runs one smoke test against the real API (two

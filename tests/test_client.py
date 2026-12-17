@@ -12,6 +12,7 @@ import pytest
 import requests
 import responses
 from wrapkit.http import RateLimitError
+from wrapkit.testing import FakeResponse, FakeSession
 
 from norgesbank import (
     BotChallengeError,
@@ -138,6 +139,20 @@ def test_data_no_records_is_empty(nb, mocked):
     assert nb.data("EXR", "B.XXX.NOK.SP").empty
     assert nb.data("EXR", "B.XXX.NOK.SP", wide=True).columns.tolist() == ["date"]
     assert nb.data("EXR", "B.XXX.NOK.SP", tidy=True).empty
+
+
+def test_no_records_is_an_error_where_an_answer_is_required(nb, mocked):
+    """A "no data" 404 raises when the call does not allow it."""
+    add_route(
+        "data/EXR/B.XXX.NOK.SP",
+        "No Results Found",
+        status=404,
+        content_type="text/plain",
+    )
+    with pytest.raises(NorgesBankHTTPError) as info:
+        nb._request("data/EXR/B.XXX.NOK.SP")
+    assert info.value.status_code == 404
+    assert info.value.detail == "No Results Found"
 
 
 def test_data_empty_body_is_empty(nb, mocked):
@@ -497,6 +512,44 @@ def test_caller_session_is_not_closed(mocked):
         assert nb.base_url == BASE
     assert session.adapters  # still usable
     session.close()
+
+
+def test_repr():
+    """The repr names the locale and the timeout."""
+    assert (
+        repr(NorgesBank(locale="no", timeout=5)) == "NorgesBank(locale='no', timeout=5)"
+    )
+
+
+def test_user_agent_replaces_a_session_one():
+    """Every request sends the client's User-Agent, even through a caller's session."""
+    session = FakeSession(FakeResponse(text=fixture("exr_daily.csv")))
+    session.headers["User-Agent"] = "someone-else/1.0"
+    nb = NorgesBank(session=session)
+    nb.data("EXR")
+    ((method, url, kwargs),) = session.calls
+    assert (method, url) == ("GET", f"{BASE}/data/EXR/all")
+    assert kwargs["headers"]["User-Agent"] == nb.user_agent
+    assert nb.user_agent.startswith("Mozilla/5.0 (compatible; norgesbank-client/")
+    assert kwargs["timeout"] == pytest.approx(60.0)
+
+
+def test_throttle_is_shared_by_host_and_port():
+    """The throttle key is the base URL's host, with its port if any."""
+    assert NorgesBank()._throttle_key() == "data.norges-bank.no"
+    assert (
+        NorgesBank(base_url="http://localhost:8080/api")._throttle_key()
+        == "localhost:8080"
+    )
+
+
+def test_request_is_logged(nb, mocked, caplog):
+    """Each request and its status are logged at DEBUG."""
+    add_route("data/EXR/all", "exr_daily.csv")
+    with caplog.at_level("DEBUG", logger="norgesbank"):
+        nb.data("EXR")
+    assert "GET data/EXR/all format=sdmx-csv" in caplog.text
+    assert "HTTP 200 for data/EXR/all" in caplog.text
 
 
 def test_rate_limit_source():
