@@ -1,6 +1,6 @@
 [project]
 name = "norgesbank-client"
-version = "0.1.0"
+version = "0.2.0"
 description = "A typed Python wrapper for Norges Bank's open data API (SDMX): exchange rates, the policy rate, NOWA, government securities and more, as long, wide or tidy DataFrames."
 readme = "README.md"
 requires-python = ">=3.12"
