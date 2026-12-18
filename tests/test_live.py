@@ -1,15 +1,15 @@
-"""One optional smoke test against the real API (``pytest -m live``)."""
+"""This module holds one optional smoke test against the real API (``pytest -m live``)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import pytest
+import pytest  # For the live marker
 
-from norgesbank import NorgesBank
+from norgesbank import NorgesBank  # For the client under test
 
 
 @pytest.mark.live
 def test_live_exchange_rate():
-    """Two requests, two seconds apart: the latest USD rate and the policy rate."""
+    """This function makes two requests, two seconds apart: the latest USD rate and the policy rate."""
     with NorgesBank() as nb:
         usd = nb.exchange_rates("USD", last_n=2, tidy=True)
         rate = nb.policy_rate(last_n=1)

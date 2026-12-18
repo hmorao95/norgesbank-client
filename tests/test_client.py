@@ -1,34 +1,44 @@
-"""Tests of the client: requests sent, parsing, shapes, errors and files."""
+"""This module tests the client: requests sent, parsing, shapes, errors and files."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import datetime as dt
-import json
-from urllib.parse import parse_qsl, urlsplit
+import datetime as dt  # For a date bound
+import json  # For SDMX-JSON bodies
+from urllib.parse import (
+    parse_qsl,  # For reading sent query parameters
+    urlsplit,  # For splitting sent URLs
+)
 
-import pandas as pd
-import polars as pl
-import pytest
-import requests
-import responses
-from wrapkit.http import RateLimitError
-from wrapkit.testing import FakeResponse, FakeSession
+import pandas as pd  # For expected timestamps and stored CSVs
+import polars as pl  # For checking polars results
+import pytest  # For parametrising and expected errors
+import requests  # For a caller's own session
+import responses  # For routes outside the helper
+from wrapkit.http import RateLimitError  # For refusing a faster request rate
+from wrapkit.testing import (
+    FakeResponse,  # For a canned answer
+    FakeSession,  # For a session answering from a queue
+)
 
 from norgesbank import (
-    BotChallengeError,
-    NorgesBank,
-    NorgesBankError,
-    NorgesBankHTTPError,
+    BotChallengeError,  # For the bot challenge error
+    NorgesBank,  # For the client under test
+    NorgesBankError,  # For the base package error
+    NorgesBankHTTPError,  # For the HTTP error
 )
-from norgesbank import client as nbc
-from tests.conftest import BASE, add_route, fixture
+from norgesbank import client as nbc  # For the published request limit
+from tests.conftest import (
+    BASE,  # For the API root
+    add_route,  # For serving fixture answers
+    fixture,  # For reading fixture files
+)
 
 EXR_KEY = "B.USD+JPY.NOK.SP"
 CSV_EN = {"format": "sdmx-csv", "locale": "en"}
 
 
 def _sent(mocked, index=-1):
-    """Return the query of a sent request as a dict."""
+    """This function returns the query of a sent request as a dict."""
     return dict(parse_qsl(urlsplit(mocked.calls[index].request.url).query))
 
 
@@ -36,7 +46,7 @@ def _sent(mocked, index=-1):
 
 
 def test_data_long_frame(nb, mocked):
-    """Check data long frame."""
+    """This function checks data long frame."""
     add_route(f"data/EXR/{EXR_KEY}", "exr_daily.csv", params=CSV_EN)
     frame = nb.data("EXR", EXR_KEY)
     assert list(frame["key"].unique()) == ["B.JPY.NOK.SP", "B.USD.NOK.SP"]
@@ -53,7 +63,7 @@ def test_data_long_frame(nb, mocked):
 
 
 def test_data_without_labels(nb, mocked):
-    """Check data without labels."""
+    """This function checks data without labels."""
     add_route(f"data/EXR/{EXR_KEY}", "exr_daily.csv")
     frame = nb.data("EXR", EXR_KEY, labels=False)
     assert not [c for c in frame.columns if c.endswith("_label")]
@@ -61,7 +71,7 @@ def test_data_without_labels(nb, mocked):
 
 
 def test_data_sends_bounds_and_counts(nb, mocked):
-    """Check data sends bounds and counts."""
+    """This function checks data sends bounds and counts."""
     add_route(f"data/EXR/{EXR_KEY}", "exr_daily.csv")
     nb.data("EXR", EXR_KEY, "2026-01", dt.date(2026, 1, 6), last_n=2)
     query = _sent(mocked)
@@ -77,7 +87,7 @@ def test_data_sends_bounds_and_counts(nb, mocked):
 
 
 def test_data_norwegian_locale(mocked):
-    """Check data norwegian locale."""
+    """This function checks data norwegian locale."""
     add_route(
         "data/EXR/all", "exr_daily.csv", params={"format": "sdmx-csv", "locale": "no"}
     )
@@ -86,7 +96,7 @@ def test_data_norwegian_locale(mocked):
 
 
 def test_data_wide(nb, mocked):
-    """Check data wide."""
+    """This function checks data wide."""
     add_route(f"data/EXR/{EXR_KEY}", "exr_daily.csv")
     wide = nb.data("EXR", EXR_KEY, wide=True)
     assert list(wide.columns) == ["date", "B.JPY.NOK.SP", "B.USD.NOK.SP"]
@@ -94,7 +104,7 @@ def test_data_wide(nb, mocked):
 
 
 def test_data_tidy_exchange_rate_units(nb, mocked):
-    """Check data tidy exchange rate units."""
+    """This function checks data tidy exchange rate units."""
     add_route(f"data/EXR/{EXR_KEY}", "exr_daily.csv")
     tidy = nb.data("EXR", EXR_KEY, tidy=True)
     assert list(tidy.columns) == [
@@ -111,7 +121,7 @@ def test_data_tidy_exchange_rate_units(nb, mocked):
 
 
 def test_data_tidy_unit_measure(nb, mocked):
-    """Check data tidy unit measure."""
+    """This function checks data tidy unit measure."""
     add_route("data/SHORT_RATES/B.NOWA", "nowa.csv")
     tidy = nb.nowa(tidy=True)
     assert dict(zip(tidy["unit_measure"], tidy["unit"], strict=False)) == {
@@ -121,7 +131,7 @@ def test_data_tidy_unit_measure(nb, mocked):
 
 
 def test_data_as_polars(nb, mocked):
-    """Check data as polars."""
+    """This function checks data as polars."""
     add_route(f"data/EXR/{EXR_KEY}", "exr_daily.csv")
     frame = nb.data("EXR", EXR_KEY, tidy=True, as_polars=True)
     assert isinstance(frame, pl.DataFrame)
@@ -129,7 +139,7 @@ def test_data_as_polars(nb, mocked):
 
 
 def test_data_no_records_is_empty(nb, mocked):
-    """Check data no records is empty."""
+    """This function checks data no records is empty."""
     add_route(
         "data/EXR/B.XXX.NOK.SP",
         "No Results Found",
@@ -142,7 +152,7 @@ def test_data_no_records_is_empty(nb, mocked):
 
 
 def test_no_records_is_an_error_where_an_answer_is_required(nb, mocked):
-    """A "no data" 404 raises when the call does not allow it."""
+    """This function checks that a "no data" 404 raises when the call does not allow it."""
     add_route(
         "data/EXR/B.XXX.NOK.SP",
         "No Results Found",
@@ -156,20 +166,20 @@ def test_no_records_is_an_error_where_an_answer_is_required(nb, mocked):
 
 
 def test_data_empty_body_is_empty(nb, mocked):
-    """Check data empty body is empty."""
+    """This function checks data empty body is empty."""
     add_route("data/EXR/B.XXX.NOK.SP", "")
     assert nb.data("EXR", "B.XXX.NOK.SP").empty
 
 
 def test_data_header_only_is_empty(nb, mocked):
-    """Check data header only is empty."""
+    """This function checks data header only is empty."""
     header = fixture("exr_daily.csv").splitlines()[0]
     add_route("data/EXR/all", header + "\n")
     assert nb.data("EXR").empty
 
 
 def test_unknown_flow_is_http_error(nb, mocked):
-    """Check unknown flow is http error."""
+    """This function checks unknown flow is http error."""
     add_route(
         "data/NOPE/all",
         "<html><body><h1>No Dataflow exists for query : NOPE</h1></body></html>",
@@ -184,14 +194,14 @@ def test_unknown_flow_is_http_error(nb, mocked):
 
 
 def test_server_error_without_body(nb, mocked):
-    """Check server error without body."""
+    """This function checks server error without body."""
     add_route("data/EXR/all", "", status=400, content_type="text/plain")
     with pytest.raises(NorgesBankHTTPError, match=r"\[400\]$"):
         nb.data("EXR")
 
 
 def test_not_sdmx_csv(nb, mocked):
-    """Check not sdmx csv."""
+    """This function checks not sdmx csv."""
     add_route(
         "data/EXR/all",
         "FREQ;Frequency;TIME_PERIOD;OBS_VALUE\nB;Business;2026-01-05;1\n",
@@ -201,14 +211,14 @@ def test_not_sdmx_csv(nb, mocked):
 
 
 def test_bot_challenge_header(nb, mocked):
-    """Check bot challenge header."""
+    """This function checks bot challenge header."""
     add_route("data/EXR/all", "", status=403, headers={"cf-mitigated": "challenge"})
     with pytest.raises(BotChallengeError, match="bot challenge"):
         nb.data("EXR")
 
 
 def test_bot_challenge_page(nb, mocked):
-    """Check bot challenge page."""
+    """This function checks bot challenge page."""
     page = "<html><head><title>Just a moment...</title></head></html>"
     add_route("data/EXR/all", page, status=403, content_type="text/html; charset=UTF-8")
     with pytest.raises(BotChallengeError):
@@ -216,7 +226,7 @@ def test_bot_challenge_page(nb, mocked):
 
 
 def test_plain_html_error_is_not_a_challenge(nb, mocked):
-    """Check plain html error is not a challenge."""
+    """This function checks plain html error is not a challenge."""
     add_route(
         "data/EXR/all", "<html>Bad request</html>", status=400, content_type="text/html"
     )
@@ -234,13 +244,13 @@ def test_plain_html_error_is_not_a_challenge(nb, mocked):
     ],
 )
 def test_data_argument_errors(nb, kwargs, message):
-    """Check data argument errors."""
+    """This function checks data argument errors."""
     with pytest.raises(ValueError, match=message):
         nb.data("EXR", "B.USD.NOK.SP", **kwargs)
 
 
 def test_bad_key_and_flow(nb):
-    """Check bad key and flow."""
+    """This function checks bad key and flow."""
     with pytest.raises(ValueError, match="not a series key"):
         nb.data("EXR", "B/USD")
     with pytest.raises(ValueError, match="not a dataflow reference"):
@@ -248,13 +258,13 @@ def test_bad_key_and_flow(nb):
 
 
 def test_pinned_version_uses_full_reference(nb, mocked):
-    """Check pinned version uses full reference."""
+    """This function checks pinned version uses full reference."""
     add_route("data/NB,EXR,1.0/all", "exr_daily.csv")
     assert len(nb.data("NB,EXR,1.0")) == 4
 
 
 def test_retry_then_success(nb, mocked, sleeps):
-    """Check retry then success."""
+    """This function checks retry then success."""
     add_route("data/EXR/all", "busy", status=503, content_type="text/plain")
     add_route("data/EXR/all", "exr_daily.csv")
     assert len(nb.data("EXR")) == 4
@@ -262,7 +272,7 @@ def test_retry_then_success(nb, mocked, sleeps):
 
 
 def test_requests_are_spaced(nb, mocked, sleeps):
-    """Check requests are spaced."""
+    """This function checks requests are spaced."""
     add_route("data/EXR/all", "exr_daily.csv")
     nb.data("EXR")
     nb.data("EXR")
@@ -271,7 +281,7 @@ def test_requests_are_spaced(nb, mocked, sleeps):
 
 
 def test_user_agent(nb, mocked):
-    """Check user agent."""
+    """This function checks user agent."""
     add_route("data/EXR/all", "exr_daily.csv")
     nb.data("EXR")
     agent = mocked.calls[0].request.headers["User-Agent"]
@@ -282,7 +292,7 @@ def test_user_agent(nb, mocked):
 
 
 def test_exchange_rates(nb, mocked):
-    """Check exchange rates."""
+    """This function checks exchange rates."""
     add_route("data/EXR/B.USD+JPY.NOK.SP", "exr_daily.csv")
     frame = nb.exchange_rates(["USD", "JPY"], start="2026")
     assert len(frame) == 4
@@ -290,14 +300,14 @@ def test_exchange_rates(nb, mocked):
 
 
 def test_exchange_rates_all_currencies(nb, mocked):
-    """Check exchange rates all currencies."""
+    """This function checks exchange rates all currencies."""
     add_route("data/EXR/M..NOK.SP", "exr_daily.csv")
     nb.exchange_rates(freq="M", wide=True)
     assert mocked.calls[0].request.url.startswith(f"{BASE}/data/EXR/M..NOK.SP?")
 
 
 def test_policy_rate(nb, mocked):
-    """Check policy rate."""
+    """This function checks policy rate."""
     add_route("data/IR/B.KPRA", "ir_policy.csv")
     frame = nb.policy_rate(last_n=2)
     assert frame["obs_value"].tolist() == [4.0, 4.0]
@@ -308,7 +318,7 @@ def test_policy_rate(nb, mocked):
 
 
 def test_dataflows(nb, mocked):
-    """Check dataflows."""
+    """This function checks dataflows."""
     add_route(
         "dataflow/all/all/latest",
         "dataflows.xml",
@@ -324,7 +334,7 @@ def test_dataflows(nb, mocked):
 
 
 def test_dataflows_json(nb, mocked):
-    """Check dataflows json."""
+    """This function checks dataflows json."""
     body = json.dumps(
         {
             "data": {
@@ -344,7 +354,7 @@ def test_dataflows_json(nb, mocked):
 
 
 def test_structure_and_dimensions(nb, mocked):
-    """Check structure and dimensions."""
+    """This function checks structure and dimensions."""
     add_route(
         "dataflow/NB/EXR/latest",
         "structure_exr.xml",
@@ -360,7 +370,7 @@ def test_structure_and_dimensions(nb, mocked):
 
 
 def test_structure_json(nb, mocked):
-    """Check structure json."""
+    """This function checks structure json."""
     body = json.dumps(
         {
             "data": {
@@ -395,14 +405,14 @@ def test_structure_json(nb, mocked):
 
 
 def test_structure_missing_flow(nb, mocked):
-    """Check structure missing flow."""
+    """This function checks structure missing flow."""
     add_route("dataflow/NB/IR/latest", "structure_exr.xml")
     with pytest.raises(NorgesBankError, match="sent no dataflow NB,IR"):
         nb.structure("IR")
 
 
 def test_codes(nb, mocked):
-    """Check codes."""
+    """This function checks codes."""
     add_route("dataflow/NB/EXR/latest", "structure_exr.xml")
     codes = nb.codes("EXR", "base_cur")
     assert codes["code"].tolist() == ["USD", "EUR", "JPY", "NOK"]
@@ -413,7 +423,7 @@ def test_codes(nb, mocked):
 
 
 def test_codes_with_data(nb, mocked):
-    """Check codes with data."""
+    """This function checks codes with data."""
     add_route("dataflow/NB/EXR/latest", "structure_exr.xml")
     add_route("availableconstraint/NB,EXR/all", "available_exr.xml")
     assert nb.codes("EXR", "base_cur", with_data=True)["code"].tolist() == [
@@ -423,7 +433,7 @@ def test_codes_with_data(nb, mocked):
 
 
 def test_build_key_and_mapping_key(nb, mocked):
-    """Check build key and mapping key."""
+    """This function checks build key and mapping key."""
     add_route("dataflow/NB/EXR/latest", "structure_exr.xml")
     add_route("data/EXR/B.USD+JPY..SP", "exr_daily.csv")
     assert (
@@ -437,7 +447,7 @@ def test_build_key_and_mapping_key(nb, mocked):
 
 
 def test_availability_xml(nb, mocked):
-    """Check availability xml."""
+    """This function checks availability xml."""
     add_route("availableconstraint/NB,EXR/B.USD.NOK.SP", "available_exr.xml")
     found = nb.availability("EXR", "B.USD.NOK.SP")
     assert found.flow == "NB,EXR"
@@ -447,7 +457,7 @@ def test_availability_xml(nb, mocked):
 
 
 def test_availability_pinned_json(nb, mocked):
-    """Check availability pinned json."""
+    """This function checks availability pinned json."""
     body = json.dumps(
         {
             "data": {
@@ -476,14 +486,14 @@ def test_availability_pinned_json(nb, mocked):
     ],
 )
 def test_availability_missing(nb, mocked, body):
-    """Check availability missing."""
+    """This function checks availability missing."""
     add_route("availableconstraint/NB,EXR/all", body)
     with pytest.raises(NorgesBankError, match="no availability"):
         nb.availability("EXR")
 
 
 def test_not_xml(nb, mocked):
-    """Check not xml."""
+    """This function checks not xml."""
     add_route("availableconstraint/NB,EXR/all", "<oops")
     with pytest.raises(NorgesBankError, match="not XML"):
         nb.availability("EXR")
@@ -493,20 +503,20 @@ def test_not_xml(nb, mocked):
 
 
 def test_bad_locale():
-    """Check bad locale."""
+    """This function checks bad locale."""
     with pytest.raises(ValueError, match="locale must be one of en, no"):
         NorgesBank(locale="de")
 
 
 def test_rate_limit_is_a_ceiling():
-    """Check rate limit is a ceiling."""
+    """This function checks rate limit is a ceiling."""
     with pytest.raises(RateLimitError):
         NorgesBank(requests_per_second=5)
     NorgesBank(requests_per_second=0.1).close()
 
 
 def test_caller_session_is_not_closed(mocked):
-    """Check caller session is not closed."""
+    """This function checks caller session is not closed."""
     session = requests.Session()
     with NorgesBank(session=session, base_url=f"{BASE}/") as nb:
         assert nb.base_url == BASE
@@ -515,14 +525,14 @@ def test_caller_session_is_not_closed(mocked):
 
 
 def test_repr():
-    """The repr names the locale and the timeout."""
+    """This function checks that the repr names the locale and the timeout."""
     assert (
         repr(NorgesBank(locale="no", timeout=5)) == "NorgesBank(locale='no', timeout=5)"
     )
 
 
 def test_user_agent_replaces_a_session_one():
-    """Every request sends the client's User-Agent, even through a caller's session."""
+    """This function checks that every request sends the client's User-Agent, even through a caller's session."""
     session = FakeSession(FakeResponse(text=fixture("exr_daily.csv")))
     session.headers["User-Agent"] = "someone-else/1.0"
     nb = NorgesBank(session=session)
@@ -535,7 +545,7 @@ def test_user_agent_replaces_a_session_one():
 
 
 def test_throttle_is_shared_by_host_and_port():
-    """The throttle key is the base URL's host, with its port if any."""
+    """This function checks that the throttle key is the base URL's host, with its port if any."""
     assert NorgesBank()._throttle_key() == "data.norges-bank.no"
     assert (
         NorgesBank(base_url="http://localhost:8080/api")._throttle_key()
@@ -544,7 +554,7 @@ def test_throttle_is_shared_by_host_and_port():
 
 
 def test_request_is_logged(nb, mocked, caplog):
-    """Each request and its status are logged at DEBUG."""
+    """This function checks that each request and its status are logged at DEBUG."""
     add_route("data/EXR/all", "exr_daily.csv")
     with caplog.at_level("DEBUG", logger="norgesbank"):
         nb.data("EXR")
@@ -553,7 +563,7 @@ def test_request_is_logged(nb, mocked, caplog):
 
 
 def test_rate_limit_source():
-    """Check rate limit source."""
+    """This function checks rate limit source."""
     assert nbc.RATE_LIMIT.requests_per_second == pytest.approx(0.5)
     assert "no published limit" in nbc.RATE_LIMIT.source
 
@@ -566,7 +576,7 @@ def test_rate_limit_source():
     [("to_csv", "csv"), ("to_excel", "xlsx"), ("to_parquet", "parquet")],
 )
 def test_files(nb, mocked, tmp_path, method, suffix):
-    """Check files."""
+    """This function checks files."""
     add_route(f"data/EXR/{EXR_KEY}", "exr_daily.csv")
     path = tmp_path / f"rates.{suffix}"
     assert getattr(nb, method)(path, "EXR", EXR_KEY, tidy=True) == 4
@@ -574,13 +584,13 @@ def test_files(nb, mocked, tmp_path, method, suffix):
 
 
 def test_files_refuse_polars(nb, tmp_path):
-    """Check files refuse polars."""
+    """This function checks files refuse polars."""
     with pytest.raises(ValueError, match="as_polars"):
         nb.to_csv(tmp_path / "x.csv", "EXR", as_polars=True)
 
 
 def _exr(values):
-    """Return the USD rows of the EXR fixture with new values for 2026-01-06."""
+    """This function returns the USD rows of the EXR fixture with new values for 2026-01-06."""
     head, *rows = fixture("exr_daily.csv").splitlines()
     usd = [r for r in rows if ",USD:" in r]
     usd[1] = usd[1].replace(",10.2000,", f",{values},")
@@ -588,7 +598,7 @@ def _exr(values):
 
 
 def test_update_csv(nb, mocked, tmp_path):
-    """Check update csv."""
+    """This function checks update csv."""
     path = tmp_path / "usd.csv"
     add_route("data/EXR/B.USD.NOK.SP", _exr("10.2000"))
     first = nb.update_csv(path, "EXR", "B.USD.NOK.SP", start="2026-01")
@@ -615,7 +625,7 @@ def test_update_csv(nb, mocked, tmp_path):
 
 
 def test_update_csv_default_lookback(nb, mocked, tmp_path):
-    """Check update csv default lookback."""
+    """This function checks update csv default lookback."""
     path = tmp_path / "usd.csv"
     path.write_text("date,freq,value,unit\n2026-03-31,B,1.0,\n", encoding="utf-8")
     add_route("data/EXR/all", "")
@@ -624,7 +634,7 @@ def test_update_csv_default_lookback(nb, mocked, tmp_path):
 
 
 def test_update_csv_nothing_to_write(nb, mocked, tmp_path):
-    """Check update csv nothing to write."""
+    """This function checks update csv nothing to write."""
     path = tmp_path / "none.csv"
     add_route("data/EXR/all", "")
     assert nb.update_csv(path, "EXR").empty
@@ -632,7 +642,7 @@ def test_update_csv_nothing_to_write(nb, mocked, tmp_path):
 
 
 def test_update_csv_no_dates(nb, mocked, tmp_path):
-    """Check update csv no dates."""
+    """This function checks update csv no dates."""
     path = tmp_path / "blank.csv"
     path.write_text(
         "date,freq,base_cur,quote_cur,tenor,value,unit\n,,,,,,\n", encoding="utf-8"
@@ -651,7 +661,7 @@ def test_update_csv_no_dates(nb, mocked, tmp_path):
     ],
 )
 def test_update_csv_errors(nb, tmp_path, content, days, message):
-    """Check update csv errors."""
+    """This function checks update csv errors."""
     path = tmp_path / "bad.csv"
     path.write_text(content, encoding="utf-8")
     with pytest.raises(ValueError, match=message):
@@ -662,5 +672,5 @@ def test_update_csv_errors(nb, tmp_path, content, days, message):
 
 
 def test_detail_is_short():
-    """Check detail is short."""
+    """This function checks detail is short."""
     assert len(nbc._detail("x" * 1000)) == 300

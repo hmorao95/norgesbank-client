@@ -1,8 +1,8 @@
-"""Sphinx configuration for the norgesbank-client documentation site."""
+"""This module configures Sphinx for the norgesbank-client documentation site."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from importlib import metadata
+from importlib import metadata  # For reading the installed package version
 
 project = "norgesbank-client"
 author = "Hugo Morão"

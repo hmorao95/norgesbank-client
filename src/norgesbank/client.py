@@ -1,4 +1,5 @@
-"""HTTP client for Norges Bank's open data API (SDMX REST).
+"""
+This module is the HTTP client for Norges Bank's open data API (SDMX REST).
 
 The public entry point is :class:`NorgesBank`. It wraps the SDMX REST service
 at ``https://data.norges-bank.no/api`` (a Fusion Registry): the dataflow list,
@@ -9,37 +10,57 @@ builds the requests and maps errors; :mod:`norgesbank.sdmx_csv` unpacks Norges
 Bank's labelled SDMX-CSV.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import numbers
-import re
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast, overload, override
-from urllib.parse import urlsplit
+import numbers  # For validating whole-number counts
+import re  # For recognising "no data" answers
+from pathlib import Path  # For the output file paths
+from typing import (
+    TYPE_CHECKING,  # For imports needed only by the type checker
+    Any,  # For loosely typed data options
+    Literal,  # For the as_polars overload flags
+    cast,  # For narrowing the fetched frame
+    overload,  # For the pandas or polars return overloads
+    override,  # For marking the BaseClient hooks
+)
+from urllib.parse import urlsplit  # For the host and port of the base URL
 
-import pandas as pd
-import requests
-from wrapkit import sdmx
-from wrapkit.client import BaseClient
-from wrapkit.frames import as_polars as _to_polars
-from wrapkit.http import RateLimit, RetryPolicy
-from wrapkit.incremental import read_existing, select_new, upsert
-from wrapkit.io import write_frame
-from wrapkit.log import package_logger
+import pandas as pd  # For the result frames
+import requests  # For the session type
+from wrapkit import sdmx  # For parsing structure messages
+from wrapkit.client import BaseClient  # For the shared HTTP client base
+from wrapkit.frames import as_polars as _to_polars  # For converting results to polars
+from wrapkit.http import (
+    RateLimit,  # For the request limit
+    RetryPolicy,  # For the retry policy
+)
+from wrapkit.incremental import (
+    read_existing,  # For reading the stored extract
+    select_new,  # For finding new and revised rows
+    upsert,  # For merging fresh rows into the CSV
+)
+from wrapkit.io import write_frame  # For writing frames to files
+from wrapkit.log import package_logger  # For the package logger
 
 from norgesbank.exceptions import (
-    BotChallengeError,
-    NorgesBankError,
-    NorgesBankHTTPError,
+    BotChallengeError,  # For refusing bot challenges
+    NorgesBankError,  # For the base package error
+    NorgesBankHTTPError,  # For refused requests
 )
-from norgesbank.sdmx_csv import SOURCE as _SOURCE
-from norgesbank.sdmx_csv import long_frame, tidy_frame
+from norgesbank.sdmx_csv import SOURCE as _SOURCE  # For naming the service in messages
+from norgesbank.sdmx_csv import (
+    long_frame,  # For the long data frame
+    tidy_frame,  # For the tidy data frame
+)
 
 if TYPE_CHECKING:
-    import datetime as dt
-    from collections.abc import Mapping, Sequence
+    import datetime as dt  # For the date bound type hints
+    from collections.abc import (
+        Mapping,  # For the query parameters type hint
+        Sequence,  # For the currencies type hint
+    )
 
-    import polars as pl
+    import polars as pl  # For the polars return type hints
 
 DEFAULT_BASE_URL = "https://data.norges-bank.no/api"
 DEFAULT_TIMEOUT = 60.0
@@ -91,7 +112,8 @@ _DETAIL_CHARS = 300
 
 
 class NorgesBank(BaseClient):
-    """A thin, typed wrapper over Norges Bank's open data API.
+    """
+    This class is a thin, typed wrapper over Norges Bank's open data API.
 
     The session, the User-Agent, the timeout, the throttle and the retries
     come from :class:`wrapkit.client.BaseClient`.
@@ -129,7 +151,8 @@ class NorgesBank(BaseClient):
         session: requests.Session | None = None,
         requests_per_second: float | None = None,
     ) -> None:
-        """Configure the client.
+        """
+        This method configures the client.
 
         There is no response cache: every call asks the service.
 
@@ -171,7 +194,8 @@ class NorgesBank(BaseClient):
 
     @override
     def _repr_fields(self) -> dict[str, object]:
-        """Show the locale and the timeout in ``repr``.
+        """
+        This method shows the locale and the timeout in ``repr``.
 
         Returns:
             ``locale``, then BaseClient's fields (``timeout``).
@@ -180,7 +204,8 @@ class NorgesBank(BaseClient):
 
     @override
     def _throttle_key(self) -> str | None:
-        """Share the throttle by the base URL's host and port.
+        """
+        This method shares the throttle by the base URL's host and port.
 
         Returns:
             The base URL's ``host[:port]``, or the base URL itself when it
@@ -192,7 +217,8 @@ class NorgesBank(BaseClient):
 
     @override
     def _check(self, resp: requests.Response, label: str) -> None:
-        """Turn a bot challenge or a refused request into the package's error.
+        """
+        This method turns a bot challenge or a refused request into the package's error.
 
         A 404 that means "no data" passes: whether it is an error depends on
         the call (see :meth:`_request`).
@@ -219,7 +245,8 @@ class NorgesBank(BaseClient):
         *,
         missing_ok: bool = False,
     ) -> str | None:
-        """Perform a GET request and return the body as text.
+        """
+        This method performs a GET request and returns the body as text.
 
         Every request goes through here and ``BaseClient._send``: the
         throttle, retries, UTF-8 decoding, bot-challenge detection and error
@@ -247,7 +274,8 @@ class NorgesBank(BaseClient):
         return text
 
     def _text(self, path: str, params: Mapping[str, str] | None = None) -> str:
-        """Return the body of a request that must succeed.
+        """
+        This method returns the body of a request that must succeed.
 
         Args:
             path: The path below the base URL.
@@ -269,7 +297,8 @@ class NorgesBank(BaseClient):
     # -- structure -----------------------------------------------------------
 
     def dataflows(self, search: str | None = None) -> pd.DataFrame:
-        """List the dataflows (datasets) of the API.
+        """
+        This method lists the dataflows (datasets) of the API.
 
         One request (``dataflow/all/all/latest``, stubs only), remembered by
         the client.
@@ -301,7 +330,8 @@ class NorgesBank(BaseClient):
         return flows.reset_index(drop=True)
 
     def structure(self, flow: str) -> sdmx.Structure:
-        """Fetch a dataflow's structure: dimensions, attributes and code lists.
+        """
+        This method fetches a dataflow's structure: dimensions, attributes and code lists.
 
         One request (``dataflow/NB/{id}/latest?references=descendants``) the
         first time; remembered by the client.
@@ -329,7 +359,8 @@ class NorgesBank(BaseClient):
         return self._structures[memo]
 
     def dimensions(self, flow: str) -> pd.DataFrame:
-        """Describe the dimensions of a dataflow's series key, in key order.
+        """
+        This method describes the dimensions of a dataflow's series key, in key order.
 
         Args:
             flow: The dataflow (see :meth:`structure`).
@@ -364,7 +395,8 @@ class NorgesBank(BaseClient):
         *,
         with_data: bool = False,
     ) -> pd.DataFrame:
-        """List the codes of one dimension (or attribute) of a dataflow.
+        """
+        This method lists the codes of one dimension (or attribute) of a dataflow.
 
         Args:
             flow: The dataflow (see :meth:`structure`).
@@ -406,7 +438,8 @@ class NorgesBank(BaseClient):
         return frame.reset_index(drop=True)
 
     def build_key(self, flow: str, values: Mapping[str, object] | None = None) -> str:
-        """Build a series key from dimension values, in the structure's order.
+        """
+        This method builds a series key from dimension values, in the structure's order.
 
         Args:
             flow: The dataflow (see :meth:`structure`).
@@ -423,7 +456,8 @@ class NorgesBank(BaseClient):
     def availability(
         self, flow: str, key: str | Mapping[str, object] | None = None
     ) -> sdmx.Availability:
-        """Ask which codes (and periods) have data, for a dataflow or a key.
+        """
+        This method asks which codes (and periods) have data, for a dataflow or a key.
 
         One request: ``availableconstraint/NB,{id}/{key}``.
 
@@ -461,7 +495,8 @@ class NorgesBank(BaseClient):
     # -- data ----------------------------------------------------------------
 
     def _key(self, flow: str, key: str | Mapping[str, object] | None) -> str:
-        """Turn a key argument into the key's text.
+        """
+        This method turns a key argument into the key's text.
 
         Args:
             flow: The dataflow (for a mapping key, its structure is needed).
@@ -522,7 +557,8 @@ class NorgesBank(BaseClient):
         tidy: bool = False,
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
-        """Fetch observations of a dataflow.
+        """
+        This method fetches observations of a dataflow.
 
         One request: ``data/{flow}/{key}?format=sdmx-csv``. A mapping key
         needs the structure too (one more request, the first time).
@@ -600,7 +636,8 @@ class NorgesBank(BaseClient):
         wide: bool = False,
         tidy: bool = False,
     ) -> pd.DataFrame:
-        """Fetch Norges Bank's exchange rates against the krone (dataflow ``EXR``).
+        """
+        This method fetches Norges Bank's exchange rates against the krone (dataflow ``EXR``).
 
         The rates are NOK per unit (or per 100 units, see ``unit_mult``) of
         the base currency, fixed around 14:15 CET.
@@ -630,7 +667,8 @@ class NorgesBank(BaseClient):
         last_n: int | None = None,
         tidy: bool = False,
     ) -> pd.DataFrame:
-        """Fetch Norges Bank's policy rate, the sight deposit rate (``IR``, ``KPRA``).
+        """
+        This method fetches Norges Bank's policy rate, the sight deposit rate (``IR``, ``KPRA``).
 
         Args:
             start: First period (see :meth:`data`).
@@ -653,7 +691,8 @@ class NorgesBank(BaseClient):
         last_n: int | None = None,
         tidy: bool = False,
     ) -> pd.DataFrame:
-        """Fetch NOWA, the Norwegian overnight weighted average (``SHORT_RATES``).
+        """
+        This method fetches NOWA, the Norwegian overnight weighted average (``SHORT_RATES``).
 
         Every NOWA series of the frequency comes back (the rate and, where
         published, its volume and qualifiers); they differ in the later
@@ -682,7 +721,8 @@ class NorgesBank(BaseClient):
         key: str | Mapping[str, object] | None = None,
         **kwargs: object,
     ) -> int:
-        """Write observations to a CSV file.
+        """
+        This method writes observations to a CSV file.
 
         Args:
             path: The destination.
@@ -702,7 +742,8 @@ class NorgesBank(BaseClient):
         key: str | Mapping[str, object] | None = None,
         **kwargs: object,
     ) -> int:
-        """Write observations to an Excel workbook (``.xlsx``).
+        """
+        This method writes observations to an Excel workbook (``.xlsx``).
 
         Args:
             path: The destination.
@@ -722,7 +763,8 @@ class NorgesBank(BaseClient):
         key: str | Mapping[str, object] | None = None,
         **kwargs: object,
     ) -> int:
-        """Write observations to a Parquet file.
+        """
+        This method writes observations to a Parquet file.
 
         Args:
             path: The destination.
@@ -743,7 +785,8 @@ class NorgesBank(BaseClient):
         key: str | Mapping[str, object] | None,
         options: Mapping[str, object],
     ) -> int:
-        """Fetch observations and write them in one format.
+        """
+        This method fetches observations and writes them in one format.
 
         Args:
             path: The destination.
@@ -779,7 +822,8 @@ class NorgesBank(BaseClient):
         *,
         lookback_days: int = DEFAULT_LOOKBACK_DAYS,
     ) -> pd.DataFrame:
-        """Keep a tidy CSV up to date with new and revised observations.
+        """
+        This method keeps a tidy CSV up to date with new and revised observations.
 
         The first run writes the full extract (from ``start``). Later runs
         re-fetch from ``lookback_days`` before the earliest of the series'
@@ -826,7 +870,8 @@ class NorgesBank(BaseClient):
 # Helpers
 # --------------------------------------------------------------------------- #
 def _flow(flow: str) -> sdmx.FlowRef:
-    """Parse a dataflow reference; a bare id belongs to Norges Bank.
+    """
+    This function parses a dataflow reference; a bare id belongs to Norges Bank.
 
     Args:
         flow: ``EXR``, ``NB,EXR`` or ``NB,EXR,1.0``.
@@ -838,7 +883,8 @@ def _flow(flow: str) -> sdmx.FlowRef:
 
 
 def _data_ref(ref: sdmx.FlowRef) -> str:
-    """Return the dataflow part of a data path.
+    """
+    This function returns the dataflow part of a data path.
 
     The bare id is the form Norges Bank documents (``data/EXR/...``); a
     pinned version or another agency needs the full reference.
@@ -855,7 +901,8 @@ def _data_ref(ref: sdmx.FlowRef) -> str:
 
 
 def _positive(count: object, name: str) -> int:
-    """Check a ``firstNObservations``/``lastNObservations`` count.
+    """
+    This function checks a ``firstNObservations``/``lastNObservations`` count.
 
     Args:
         count: The count.
@@ -878,7 +925,8 @@ def _positive(count: object, name: str) -> int:
 
 
 def _is_json(text: str) -> bool:
-    """Tell an SDMX-JSON message from an SDMX-ML one.
+    """
+    This function tells an SDMX-JSON message from an SDMX-ML one.
 
     Args:
         text: The body.
@@ -890,7 +938,8 @@ def _is_json(text: str) -> bool:
 
 
 def _is_challenge(response: requests.Response) -> bool:
-    """Tell whether the CDN answered with a bot challenge instead of data.
+    """
+    This function tells whether the CDN answered with a bot challenge instead of data.
 
     Args:
         response: The answer.
@@ -907,7 +956,8 @@ def _is_challenge(response: requests.Response) -> bool:
 
 
 def _body(response: requests.Response) -> str:
-    """Return an answer's text without a byte-order mark.
+    """
+    This function returns an answer's text without a byte-order mark.
 
     Args:
         response: The answer, decoded as UTF-8.
@@ -919,7 +969,8 @@ def _body(response: requests.Response) -> str:
 
 
 def _no_data(response: requests.Response) -> bool:
-    """Tell whether an answer is a 404 that means "nothing matches the query".
+    """
+    This function tells whether an answer is a 404 that means "nothing matches the query".
 
     Args:
         response: The answer.
@@ -933,7 +984,8 @@ def _no_data(response: requests.Response) -> bool:
 
 
 def _detail(text: str) -> str:
-    """Make a one-line message from an error body.
+    """
+    This function makes a one-line message from an error body.
 
     Args:
         text: The body (plain text, XML or HTML).
@@ -946,7 +998,8 @@ def _detail(text: str) -> str:
 
 
 def _lookback_start(path: Path, days: int) -> dt.date | None:
-    """Return where a look-back re-fetch of a stored tidy extract starts.
+    """
+    This function returns where a look-back re-fetch of a stored tidy extract starts.
 
     Args:
         path: The stored CSV (it exists and is not empty).

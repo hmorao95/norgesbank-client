@@ -47,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.editorconfig` and a pull request template were added; `CLAUDE.md` now
   only points to `AGENTS.md`, which gains "Writing for human readers" and
   "Code review" sections.
+- Every import carries a comment on what the module uses it for, and every
+  docstring summary starts with "This module", "This class", "This method" or
+  "This function".
 
 ### Security
 
