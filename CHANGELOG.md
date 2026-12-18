@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Require wrapkit 0.8 (`wrapkit>=0.8,<0.9`).
 - `NorgesBank` is built on wrapkit's `BaseClient` (`wrapkit.client`), which
   now provides the session handling, `close()` and `with`, the User-Agent,
   the timeout, the throttle and the retries; this needs wrapkit 0.7
