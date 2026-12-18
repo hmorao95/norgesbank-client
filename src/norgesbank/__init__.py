@@ -1,14 +1,14 @@
-"""A typed Python wrapper for Norges Bank's open data API (SDMX)."""
+"""This module is a typed Python wrapper for Norges Bank's open data API (SDMX)."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
 # Re-export the public surface so callers can do `from norgesbank import
 # NorgesBank` without reaching into the private submodules.
-from norgesbank.client import NorgesBank
+from norgesbank.client import NorgesBank  # For re-exporting the client
 from norgesbank.exceptions import (
-    BotChallengeError,
-    NorgesBankError,
-    NorgesBankHTTPError,
+    BotChallengeError,  # For re-exporting the bot challenge error
+    NorgesBankError,  # For re-exporting the base error
+    NorgesBankHTTPError,  # For re-exporting the HTTP error
 )
 
 # Keep in sync with [project.version] in pyproject.toml and CITATION.cff.

@@ -1,25 +1,26 @@
-"""Shared pytest fixtures for the norgesbank test-suite.
+"""
+This module holds shared pytest fixtures for the norgesbank test-suite.
 
 The files in ``tests/fixtures`` are synthetic answers in the shape of Norges
 Bank's API (see ``tests/fixtures/NOTICE.md``). ``responses`` serves them;
 an unregistered URL fails the test, so nothing reaches the network.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from pathlib import Path
-from typing import TYPE_CHECKING
+from pathlib import Path  # For the fixtures folder
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pytest
-import responses
-from responses import matchers
-from wrapkit.testing import cli_logger_fixture
+import pytest  # For the fixtures
+import responses  # For mocking the API's answers
+from responses import matchers  # For matching query parameters
+from wrapkit.testing import cli_logger_fixture  # For resetting the package logger
 
-from norgesbank import NorgesBank
-from norgesbank.cli import _CLI_HANDLER_FLAG
+from norgesbank import NorgesBank  # For the client fixture
+from norgesbank.cli import _CLI_HANDLER_FLAG  # For the CLI handler flag
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator  # For the generator fixtures' type hints
 
 # wrapkit's fixtures: a fresh throttle history and recorded sleeps.
 pytest_plugins = ["wrapkit.testing"]
@@ -32,7 +33,8 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def fixture(name: str) -> str:
-    """Return a fixture's text.
+    """
+    This function returns a fixture's text.
 
     Args:
         name: The file name.
@@ -52,7 +54,8 @@ def add_route(
     content_type: str = "text/csv;charset=UTF-8",
     headers: dict[str, str] | None = None,
 ) -> None:
-    """Register an answer for a path below the API root.
+    """
+    This function registers an answer for a path below the API root.
 
     Args:
         path: Such as ``data/EXR/B.USD.NOK.SP``.
@@ -78,14 +81,14 @@ def add_route(
 
 @pytest.fixture
 def mocked() -> Iterator[responses.RequestsMock]:
-    """Activate ``responses``; every request must hit a registered route."""
+    """This function activates ``responses``; every request must hit a registered route."""
     with responses.mock as rsps:
         yield rsps
 
 
 @pytest.fixture
 def nb(mocked: responses.RequestsMock) -> Iterator[NorgesBank]:
-    """Return a client whose requests are served by ``responses``."""
+    """This function returns a client whose requests are served by ``responses``."""
     with NorgesBank() as instance:
         yield instance
 
@@ -96,7 +99,8 @@ _reset_package_logger = cli_logger_fixture("norgesbank", _CLI_HANDLER_FLAG)
 
 @pytest.fixture(autouse=True)
 def sleeps(wrapkit_fresh_throttles: None, wrapkit_sleeps: list[float]) -> list[float]:
-    """Record wrapkit's throttle and retry sleeps instead of sleeping.
+    """
+    This function records wrapkit's throttle and retry sleeps instead of sleeping.
 
     The throttle's request history is shared per host across clients, so it
     is also cleared, letting each test start with a fresh budget.

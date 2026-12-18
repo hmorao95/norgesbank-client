@@ -1,4 +1,5 @@
-"""Command-line interface for the :mod:`norgesbank` package, powered by python-fire.
+"""
+This module is the command-line interface for the :mod:`norgesbank` package, powered by python-fire.
 
 `Fire <https://github.com/google/python-fire>`_ turns the :class:`NorgesBankCLI`
 class into a CLI: each public method becomes a subcommand and its parameters
@@ -32,19 +33,30 @@ Examples:
         norgesbank update-csv rates.csv EXR B.USD.NOK.SP
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import io
-import sys
-from typing import Any
+import io  # For detecting text streams to rewrap
+import sys  # For the standard output and error streams
+from typing import Any  # For loosely typed flag values and frames
 
-import requests
-from wrapkit.cli import as_text, resolve_out, run, set_parse_fns
-from wrapkit.io import write_frame
-from wrapkit.log import configure_logging, package_logger
+import requests  # For the network errors the CLI reports
+from wrapkit.cli import (
+    as_text,  # For passing text arguments on as text
+    resolve_out,  # For placing bare file names under outputs/
+    run,  # For running the Fire command line
+    set_parse_fns,  # For keeping code-like arguments as text
+)
+from wrapkit.io import write_frame  # For writing frames by file extension
+from wrapkit.log import (
+    configure_logging,  # For the CLI log handlers
+    package_logger,  # For the package logger
+)
 
-from norgesbank.client import DEFAULT_LOOKBACK_DAYS, NorgesBank
-from norgesbank.exceptions import NorgesBankError
+from norgesbank.client import (
+    DEFAULT_LOOKBACK_DAYS,  # For the default update look-back
+    NorgesBank,  # For the client the commands use
+)
+from norgesbank.exceptions import NorgesBankError  # For the errors the CLI reports
 
 # The package logger (the client logs to it); the CLI attaches its handlers here.
 _log = package_logger("norgesbank")
@@ -74,7 +86,8 @@ _TEXT_PARAMS = (
 
 
 def _number(value: Any, flag: str) -> int | None:
-    """Validate an optional whole-number flag.
+    """
+    This function validates an optional whole-number flag.
 
     Args:
         value: What Fire parsed (``None`` when not given).
@@ -93,7 +106,8 @@ def _number(value: Any, flag: str) -> int | None:
 
 
 def _emit(frame: Any, out: str | None) -> str:
-    """Return a frame as CSV text, or write it to ``out``.
+    """
+    This function returns a frame as CSV text, or writes it to ``out``.
 
     Args:
         frame: The result frame.
@@ -109,7 +123,7 @@ def _emit(frame: Any, out: str | None) -> str:
 
 
 class NorgesBankCLI:
-    """Query Norges Bank's open data API from the command line."""
+    """This class queries Norges Bank's open data API from the command line."""
 
     def __init__(
         self,
@@ -118,7 +132,8 @@ class NorgesBankCLI:
         log_file: str | None = None,
         requests_per_second: float | None = None,
     ) -> None:
-        """Capture options shared by every subcommand and set up logging.
+        """
+        This method captures options shared by every subcommand and sets up logging.
 
         Args:
             locale: Language of the labels (``en`` or ``no``).
@@ -138,7 +153,8 @@ class NorgesBankCLI:
         self._requests_per_second = requests_per_second
 
     def _client(self) -> NorgesBank:
-        """Build a client configured with the shared options.
+        """
+        This method builds a client configured with the shared options.
 
         Returns:
             A new :class:`NorgesBank`.
@@ -148,7 +164,8 @@ class NorgesBankCLI:
         )
 
     def dataflows(self, search: str | None = None, out: str | None = None) -> str:
-        """List the dataflows (datasets).
+        """
+        This method lists the dataflows (datasets).
 
         Args:
             search: Keep the dataflows whose id or name contains this text.
@@ -161,7 +178,8 @@ class NorgesBankCLI:
             return _emit(nb.dataflows(as_text(search)), out)
 
     def dimensions(self, flow: str) -> str:
-        """Describe a dataflow's key dimensions, in key order.
+        """
+        This method describes a dataflow's key dimensions, in key order.
 
         Args:
             flow: The dataflow (``EXR``).
@@ -179,7 +197,8 @@ class NorgesBankCLI:
         search: str | None = None,
         with_data: bool = False,
     ) -> str:
-        """List the codes of one dimension.
+        """
+        This method lists the codes of one dimension.
 
         Args:
             flow: The dataflow.
@@ -210,7 +229,8 @@ class NorgesBankCLI:
         no_labels: bool = False,
         out: str | None = None,
     ) -> str:
-        """Fetch observations.
+        """
+        This method fetches observations.
 
         Args:
             flow: The dataflow (``EXR``).
@@ -254,7 +274,8 @@ class NorgesBankCLI:
         tidy: bool = False,
         out: str | None = None,
     ) -> str:
-        """Fetch exchange rates against the krone (NOK per unit of currency).
+        """
+        This method fetches exchange rates against the krone (NOK per unit of currency).
 
         Args:
             currencies: Base currencies (``USD+EUR``); all when left out.
@@ -291,7 +312,8 @@ class NorgesBankCLI:
         tidy: bool = False,
         out: str | None = None,
     ) -> str:
-        """Fetch the policy rate (the sight deposit rate).
+        """
+        This method fetches the policy rate (the sight deposit rate).
 
         Args:
             start: First period.
@@ -324,7 +346,8 @@ class NorgesBankCLI:
         tidy: bool = False,
         out: str | None = None,
     ) -> str:
-        """Fetch NOWA, the Norwegian overnight weighted average.
+        """
+        This method fetches NOWA, the Norwegian overnight weighted average.
 
         Args:
             start: First period.
@@ -355,7 +378,8 @@ class NorgesBankCLI:
         start: str | None = None,
         lookback_days: int = DEFAULT_LOOKBACK_DAYS,
     ) -> str:
-        """Create or update a tidy CSV in place.
+        """
+        This method creates or updates a tidy CSV in place.
 
         Args:
             path: The CSV.
@@ -385,7 +409,8 @@ set_parse_fns(NorgesBankCLI, dict.fromkeys(_TEXT_PARAMS, str))
 
 
 def main(argv: list[str] | None = None) -> Any:
-    """Entry point for the ``norgesbank`` console script.
+    """
+    This function is the entry point for the ``norgesbank`` console script.
 
     Args:
         argv: Optional argument list; defaults to ``sys.argv`` when ``None``.
@@ -410,7 +435,8 @@ def main(argv: list[str] | None = None) -> Any:
 
 
 def _utf8_pipes() -> None:
-    """Write UTF-8 to stdout and stderr when they are pipes or files.
+    """
+    This function writes UTF-8 to stdout and stderr when they are pipes or files.
 
     On Windows, Python writes to a pipe or a file in the ANSI code page
     (cp1252), so Norwegian labels (``Løpetid``) piped to another program or
@@ -425,7 +451,8 @@ def _utf8_pipes() -> None:
 
 
 def cli() -> None:
-    """Run the ``norgesbank`` console script (and ``python -m norgesbank``).
+    """
+    This function runs the ``norgesbank`` console script (and ``python -m norgesbank``).
 
     The console-script wrapper passes the entry point's return value to
     ``sys.exit``, which would print a command's output a second time, to

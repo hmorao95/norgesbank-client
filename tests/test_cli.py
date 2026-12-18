@@ -1,19 +1,19 @@
-"""Tests of the ``norgesbank`` command line (Fire), with mocked HTTP."""
+"""This module tests the ``norgesbank`` command line (Fire), with mocked HTTP."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import io
-import sys
+import io  # For a cp1252 standard output
+import sys  # For patching the standard streams
 
-import pytest
+import pytest  # For parametrising and expected exits
 
-from norgesbank import cli as cli_module
-from norgesbank.cli import main
-from tests.conftest import add_route
+from norgesbank import cli as cli_module  # For the console-script entry point
+from norgesbank.cli import main  # For running commands
+from tests.conftest import add_route  # For serving fixture answers
 
 
 def test_data_csv(mocked, capsys):
-    """Check data csv."""
+    """This function checks data csv."""
     add_route("data/EXR/B.USD+JPY.NOK.SP", "exr_daily.csv")
     text = main(["data", "EXR", "B.USD+JPY.NOK.SP", "--start", "2026", "--no-labels"])
     assert text.splitlines()[0].startswith(
@@ -24,14 +24,14 @@ def test_data_csv(mocked, capsys):
 
 
 def test_data_wide_flag_anywhere(mocked):
-    """Check data wide flag anywhere."""
+    """This function checks data wide flag anywhere."""
     add_route("data/EXR/B.USD+JPY.NOK.SP", "exr_daily.csv")
     text = main(["data", "--wide", "EXR", "B.USD+JPY.NOK.SP", "--last-n", "2"])
     assert text.splitlines()[0] == "date,B.JPY.NOK.SP,B.USD.NOK.SP"
 
 
 def test_data_to_file(mocked, tmp_path):
-    """Check data to file."""
+    """This function checks data to file."""
     add_route("data/EXR/all", "exr_daily.csv")
     out = tmp_path / "rates.parquet"
     assert (
@@ -41,7 +41,7 @@ def test_data_to_file(mocked, tmp_path):
 
 
 def test_shortcuts(mocked):
-    """Check shortcuts."""
+    """This function checks shortcuts."""
     add_route("data/EXR/B.USD+JPY.NOK.SP", "exr_daily.csv")
     add_route("data/IR/B.KPRA", "ir_policy.csv")
     add_route("data/SHORT_RATES/M.NOWA", "nowa.csv")
@@ -51,7 +51,7 @@ def test_shortcuts(mocked):
 
 
 def test_structure_commands(mocked):
-    """Check structure commands."""
+    """This function checks structure commands."""
     add_route("dataflow/all/all/latest", "dataflows.xml")
     add_route("dataflow/NB/EXR/latest", "structure_exr.xml")
     add_route("availableconstraint/NB,EXR/all", "available_exr.xml")
@@ -65,7 +65,7 @@ def test_structure_commands(mocked):
 
 
 def test_update_csv(mocked, tmp_path):
-    """Check update csv."""
+    """This function checks update csv."""
     add_route("data/EXR/B.USD.NOK.SP", "exr_daily.csv")
     path = tmp_path / "usd.csv"
     assert main(
@@ -85,7 +85,7 @@ def test_update_csv(mocked, tmp_path):
     ],
 )
 def test_errors_exit_1(mocked, capsys, argv):
-    """Check errors exit 1."""
+    """This function checks errors exit 1."""
     with pytest.raises(SystemExit) as info:
         main(argv)
     assert info.value.code == 1
@@ -93,7 +93,7 @@ def test_errors_exit_1(mocked, capsys, argv):
 
 
 def test_service_error_exit_1(mocked, capsys):
-    """Check service error exit 1."""
+    """This function checks service error exit 1."""
     add_route(
         "data/NOPE/all",
         "No Dataflow exists for query : NOPE",
@@ -106,7 +106,7 @@ def test_service_error_exit_1(mocked, capsys):
 
 
 def test_cli_returns_none(monkeypatch):
-    """Check cli returns none."""
+    """This function checks cli returns none."""
     seen = []
     monkeypatch.setattr(cli_module, "main", lambda: seen.append(1) or "text")
     assert cli_module.cli() is None
@@ -114,7 +114,7 @@ def test_cli_returns_none(monkeypatch):
 
 
 def test_utf8_pipes(monkeypatch):
-    """Check utf8 pipes."""
+    """This function checks utf8 pipes."""
     out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
     monkeypatch.setattr(sys, "__stdout__", out)
     monkeypatch.setattr(sys, "__stderr__", None)

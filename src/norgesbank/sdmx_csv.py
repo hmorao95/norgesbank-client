@@ -1,4 +1,5 @@
-"""Norges Bank's labelled SDMX-CSV, unpacked into :mod:`wrapkit.sdmx`'s frames.
+"""
+This module unpacks Norges Bank's labelled SDMX-CSV into :mod:`wrapkit.sdmx`'s frames.
 
 Pure helpers, no HTTP: Norges Bank's ``format=sdmx-csv`` answers write each
 coded cell as ``CODE: Name``; :func:`paired_csv` splits them into a code and a
@@ -6,20 +7,20 @@ label column, :func:`long_frame` builds the typed long frame and :func:`tidy`
 reshapes it, with the exchange-rate unit.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import csv
-import io
-import re
-from typing import TYPE_CHECKING
+import csv  # For reading CSV rows
+import io  # For reading and writing CSV text
+import re  # For splitting labelled cells
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
-import pandas as pd
-from wrapkit import sdmx
+import pandas as pd  # For the long and tidy frames
+from wrapkit import sdmx  # For the shared SDMX frame helpers
 
-from norgesbank.exceptions import NorgesBankError
+from norgesbank.exceptions import NorgesBankError  # For rejecting other formats
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Sequence  # For the row type hints
 
 
 #: The source named in messages and frames.
@@ -34,7 +35,8 @@ _LEAD = ("STRUCTURE", "STRUCTURE_ID", "STRUCTURE_NAME", "ACTION")
 
 
 def _split(cell: str, pattern: re.Pattern[str]) -> tuple[str, str]:
-    """Split a labelled cell into its code and label.
+    """
+    This function splits a labelled cell into its code and label.
 
     Args:
         cell: ``CODE: Name``, or a plain value.
@@ -49,7 +51,8 @@ def _split(cell: str, pattern: re.Pattern[str]) -> tuple[str, str]:
 
 
 def paired_csv(text: str) -> str:
-    """Rewrite ``labels=both`` SDMX-CSV 2.0 as one code and one label column each.
+    """
+    This function rewrites ``labels=both`` SDMX-CSV 2.0 as one code and one label column each.
 
     Norges Bank's ``format=sdmx-csv`` heads each component ``ID:Name`` and
     writes a coded value as ``CODE: Name`` in one cell. :mod:`wrapkit.sdmx`
@@ -100,7 +103,8 @@ def paired_csv(text: str) -> str:
 def _paired_row(
     row: Sequence[str], lead: int, action: int | None, coded: Sequence[bool]
 ) -> list[str]:
-    """Rewrite one row of a ``labels=both`` answer (see :func:`paired_csv`).
+    """
+    This function rewrites one row of a ``labels=both`` answer (see :func:`paired_csv`).
 
     Args:
         row: The row, padded to the header's length.
@@ -125,7 +129,8 @@ def _paired_row(
 
 
 def long_frame(text: str, *, labels: bool) -> pd.DataFrame:
-    """Build the typed long frame from a ``format=sdmx-csv`` answer.
+    """
+    This function builds the typed long frame from a ``format=sdmx-csv`` answer.
 
     Args:
         text: The CSV body (empty for no data).
@@ -149,7 +154,8 @@ def long_frame(text: str, *, labels: bool) -> pd.DataFrame:
 
 
 def tidy_frame(long: pd.DataFrame) -> pd.DataFrame:
-    """Reshape a long frame to the tidy shape.
+    """
+    This function reshapes a long frame to the tidy shape.
 
     ``unit`` is ``UNIT_MEASURE`` with ``UNIT_MULT`` folded in, where the
     dataflow has them. Exchange rates (``BASE_CUR`` and ``QUOTE_CUR``) read
