@@ -34,11 +34,7 @@ from wrapkit.http import (
     RateLimit,  # For the request limit
     RetryPolicy,  # For the retry policy
 )
-from wrapkit.incremental import (
-    read_existing,  # For reading the stored extract
-    select_new,  # For finding new and revised rows
-    upsert,  # For merging fresh rows into the CSV
-)
+from wrapkit.incremental import update_frame  # For updating the CSV
 from wrapkit.io import write_frame  # For writing frames to files
 from wrapkit.log import package_logger  # For the package logger
 
@@ -829,7 +825,10 @@ class NorgesBank(BaseClient):
         re-fetch from ``lookback_days`` before the earliest of the series'
         last stored dates, append new rows, overwrite revised values and keep
         older history. An unchanged file is not touched. Use the same flow and
-        key on every run.
+        key on every run. The update is wrapkit's ``update_frame``: the file
+        is sorted by the dimensions and then the date, has the same bytes on
+        every run, and a stored file with other columns (another flow's
+        dimensions) raises ``wrapkit.incremental.SchemaChangeError``.
 
         Args:
             path: The CSV to create or update.
@@ -849,21 +848,29 @@ class NorgesBank(BaseClient):
         if stored and start is None:
             start = _lookback_start(path, lookback_days)
         fresh = self.data(flow, key, start, end, tidy=True)
-        if not stored:
-            if not fresh.empty:
-                write_frame(fresh, path, "csv")
-                _log.info("Created %s with %d rows", path, len(fresh))
+        if fresh.empty:
+            # Nothing fetched: no file on a first run, and a stored one is
+            # left as it is.
+            if stored:
+                _log.info("%s is up to date", path)
             return fresh
         dims = [c for c in fresh.columns if c not in {"date", "value", "unit"}]
-        existing = read_existing(path, fresh, ["value"], text_cols=dims)
-        changed = select_new(fresh, existing, ["date", *dims], ["value", "unit"])
-        if changed.empty:
+        result = update_frame(
+            path,
+            fresh,
+            ["date", *dims],
+            [*dims, "date"],
+            value_cols=["value", "unit"],
+            number_cols=["value"],
+            text_cols=dims,
+        )
+        if result.created:
+            _log.info("Created %s with %d rows", path, result.rows)
+        elif not result.written:
             _log.info("%s is up to date", path)
-            return changed
-        merged = upsert(existing, fresh, ["date", *dims], [*dims, "date"])
-        write_frame(merged, path, "csv")
-        _log.info("Added or revised %d rows in %s", len(changed), path)
-        return changed.reset_index(drop=True)
+        else:
+            _log.info("Added or revised %d rows in %s", len(result.changes), path)
+        return result.changes
 
 
 # --------------------------------------------------------------------------- #
