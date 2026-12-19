@@ -15,6 +15,7 @@ import pytest  # For parametrising and expected errors
 import requests  # For a caller's own session
 import responses  # For routes outside the helper
 from wrapkit.http import RateLimitError  # For refusing a faster request rate
+from wrapkit.incremental import SchemaChangeError  # For the refused column change
 from wrapkit.testing import (
     FakeResponse,  # For a canned answer
     FakeSession,  # For a session answering from a queue
@@ -639,6 +640,17 @@ def test_update_csv_nothing_to_write(nb, mocked, tmp_path):
     add_route("data/EXR/all", "")
     assert nb.update_csv(path, "EXR").empty
     assert not path.exists()
+
+
+def test_update_csv_refuses_other_columns(nb, mocked, tmp_path):
+    """This function checks that a stored file with other columns raises SchemaChangeError and is left alone."""
+    path = tmp_path / "usd.csv"
+    path.write_text("date,freq,value,unit\n2026-03-31,B,1.0,\n", encoding="utf-8")
+    written = path.read_bytes()
+    add_route("data/EXR/all", "exr_daily.csv")
+    with pytest.raises(SchemaChangeError, match="base_cur"):
+        nb.update_csv(path, "EXR")
+    assert path.read_bytes() == written
 
 
 def test_update_csv_no_dates(nb, mocked, tmp_path):
