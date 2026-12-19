@@ -37,7 +37,7 @@ Layout:
 - `docs/`: the Sphinx site (built in CI, published to GitHub Pages).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
-from PyPI (`wrapkit>=0.10,<0.11`): SDMX parsing (`wrapkit.sdmx`: dataflow
+from PyPI (`wrapkit>=0.11,<0.12`): SDMX parsing (`wrapkit.sdmx`: dataflow
 references and keys, period labels and bounds, SDMX-ML and SDMX-JSON
 structure and availability messages, SDMX-CSV to the typed long frame,
 `to_wide` / `to_tidy`), the client base class (`wrapkit.client.BaseClient`:
