@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an empty frame.
 - `exchange_rates([])`, or any other empty selection, raises `ValueError`. It
   returned every currency; pass `None` for that.
+- Observations that are text (names, ISINs or dates, in a few dataflows) are
+  reported with a warning in the log. `obs_value` holds numbers, so they are
+  missing there, as before.
 
 ### Changed
 

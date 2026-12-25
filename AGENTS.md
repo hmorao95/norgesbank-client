@@ -186,6 +186,9 @@ live` or the CLI. Items below are marked **verified** (seen live) or
   the API agree). NOWA moved from `IR` to `SHORT_RATES` in 2023 (news item).
   Other dimensions of `SHORT_RATES`, and government securities flows
   (`GOVT_*`), are **unverified**.
+- `OBS_VALUE` is text in a few flows (certificate names, ISINs, settlement
+  dates in `CBC_*`; **assumed**): `long_frame` logs a warning, as `obs_value`
+  holds numbers only.
 
 ### Errors
 

@@ -73,7 +73,7 @@ and `codes()`.
 | `freq`, `freq_label`, `base_cur`, `base_cur_label`, ... | each dimension's code and label, as text |
 | `time_period` | the period as published |
 | `date` | the period's first day (`datetime64[ns]`) |
-| `obs_value` | float |
+| `obs_value` | float; an observation that is text (a name, an ISIN or a date, in a few dataflows) is missing here, with a warning in the log |
 | `decimals`, `calculated`, `unit_mult`, `unit_mult_label`, `collection`, ... | the attributes, as text |
 
 Rows are sorted by key, then date. `labels=False` leaves the label columns
@@ -185,7 +185,8 @@ or redirected on Windows is UTF-8.
 
 The library logs to the `norgesbank` logger and stays silent until you
 attach a handler: each request and its HTTP status at `DEBUG`, one summary
-per fetch, export or update at `INFO`.
+per fetch, export or update at `INFO`, and a `WARNING` for observations that are
+text or a new series that could not be completed.
 
 ```python
 import logging

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
 import pandas as pd  # For the long and tidy frames
 from wrapkit import sdmx  # For the shared SDMX frame helpers
+from wrapkit.log import package_logger  # For the package logger
 
 from norgesbank.exceptions import NorgesBankError  # For rejecting other formats
 
@@ -31,6 +32,8 @@ SOURCE = "Norges Bank"
 KRONE_INDICES = ("I44", "TWI")
 #: Their tidy ``unit``.
 INDEX_UNIT = "index"
+
+_log = package_logger("norgesbank")
 
 # SDMX-CSV 2.0 with ``labels=both``, as ``format=sdmx-csv`` answers: a header
 # cell is ``ID:Name``, a coded cell ``CODE: Name`` and the dataflow cell
@@ -145,18 +148,51 @@ def long_frame(text: str, *, labels: bool) -> pd.DataFrame:
     Returns:
         The long frame, sorted by key then date (empty for no data). Label
         columns that are empty throughout (free-text attributes) are dropped.
+        ``obs_value`` holds numbers: an observation that is text (a name, an
+        ISIN, a date) is missing there, with a warning in the log.
     """
+    paired = paired_csv(text)
     frame, _ = sdmx.typed_frame(
-        paired_csv(text), paired=True, source=SOURCE, error=NorgesBankError
+        paired, paired=True, source=SOURCE, error=NorgesBankError
     )
     if frame.empty:
         return frame
+    if (
+        sdmx.VALUE in frame.columns
+        and frame[sdmx.VALUE].isna().any()
+        and (words := _text_values(paired))
+    ):
+        _log.warning(
+            "%d of %d observations %s text, such as %r, not a number: obs_value "
+            "is missing there",
+            len(words),
+            len(frame),
+            "is" if len(words) == 1 else "are",
+            words[0],
+        )
     drop = [
         c
         for c in frame.columns
         if c.endswith(sdmx.LABEL) and (not labels or frame[c].isna().all())
     ]
     return frame.drop(columns=drop)
+
+
+def _text_values(paired: str) -> list[str]:
+    """
+    This function returns the observations that are text rather than numbers.
+
+    Args:
+        paired: The answer, as :func:`paired_csv` returns it.
+
+    Returns:
+        The filled ``OBS_VALUE`` cells that are not a number (``NaN`` is a
+        missing number, not text).
+    """
+    raw = sdmx.read_csv(paired)
+    values = raw.loc[1:, raw.iloc[0].eq("OBS_VALUE")].iloc[:, 0].dropna()
+    unread = pd.to_numeric(values, errors="coerce").isna()
+    return values[unread & values.str.lower().ne("nan")].tolist()
 
 
 def tidy_frame(long: pd.DataFrame) -> pd.DataFrame:
