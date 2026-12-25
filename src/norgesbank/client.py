@@ -169,7 +169,10 @@ class NorgesBank(BaseClient):
 
         Args:
             base_url: Root URL of the API.
-            locale: Language of the labels, ``"en"`` (default) or ``"no"``.
+            locale: Language of the labels in :meth:`data` and the
+                shortcuts, ``"en"`` (default) or ``"no"``. The names in
+                :meth:`dataflows`, :meth:`dimensions` and :meth:`codes` are
+                English either way.
             timeout: Per-request timeout in seconds.
             session: An existing :class:`requests.Session` to reuse. When
                 omitted, the client creates and owns one.
@@ -315,8 +318,8 @@ class NorgesBank(BaseClient):
         the client.
 
         Args:
-            search: Keep only the dataflows whose id or name contains this
-                text (case-insensitive).
+            search: Keep only the dataflows whose id or English name
+                contains this text (case-insensitive).
 
         Returns:
             Columns ``agency``, ``flow``, ``version``, ``name`` and

@@ -4,7 +4,7 @@
 ```python
 from norgesbank import NorgesBank
 
-with NorgesBank() as nb:  # NorgesBank(locale="no") for Norwegian labels
+with NorgesBank() as nb:  # NorgesBank(locale="no") for Norwegian data labels
     # What is there
     nb.dataflows()  # agency, flow, version, name, structure
     nb.dimensions("EXR")  # FREQ, BASE_CUR, QUOTE_CUR, TENOR
@@ -45,6 +45,9 @@ What the arguments mean:
 - `first_n` / `last_n` keep the first or last observations of each series.
 - `with_data=True` in `codes` works for dimensions, not for attributes: the
   service does not say which attribute codes have data.
+- `locale` sets the language of the labels in `data` and the shortcuts. The
+  names in `dataflows`, `dimensions` and `codes` are English either way, and
+  `search` looks through those.
 
 ## Shortcuts
 

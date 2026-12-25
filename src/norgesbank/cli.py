@@ -140,7 +140,7 @@ class NorgesBankCLI:
         This method captures options shared by every subcommand and sets up logging.
 
         Args:
-            locale: Language of the labels (``en`` or ``no``).
+            locale: Language of the data's labels (``en`` or ``no``).
             log_level: Console log threshold: ``DEBUG``, ``INFO``, ``WARNING``
                 (default, quiet) or ``ERROR``. Log lines go to stderr, so
                 command output on stdout stays clean.

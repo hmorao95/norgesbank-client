@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   missing there, as before.
 - Tables printed on the command line no longer have a blank line after every row
   when the output is redirected to a file on Windows, nor one at the end.
+- The documentation says that `locale` sets the labels of the data only: the names
+  in `dataflows()`, `dimensions()` and `codes()` are English.
 
 ### Changed
 
