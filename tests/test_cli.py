@@ -33,6 +33,14 @@ def test_data_wide_flag_anywhere(mocked):
     assert text.splitlines()[0] == "date,B.JPY.NOK.SP,B.USD.NOK.SP"
 
 
+def test_printed_csv_has_no_blank_lines(mocked):
+    """This function checks that the text Fire prints has plain line ends and none at the end (Fire adds one)."""
+    add_route("data/EXR/all", "exr_daily.csv")
+    text = main(["data", "EXR", "--tidy"])
+    assert "\r" not in text
+    assert not text.endswith("\n")
+
+
 def test_data_to_file(mocked, tmp_path):
     """This function checks data to file."""
     add_route("data/EXR/all", "exr_daily.csv")

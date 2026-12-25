@@ -117,7 +117,11 @@ def _emit(frame: Any, out: str | None) -> str:
         The CSV text, or a status line naming the file written.
     """
     if out is None:
-        return str(frame.to_csv(index=False, date_format="%Y-%m-%d"))
+        # Printing turns "\n" into the system's line end and Fire adds the last
+        # one: pandas' own would leave blank lines in redirected output on
+        # Windows.
+        text = frame.to_csv(index=False, date_format="%Y-%m-%d", lineterminator="\n")
+        return str(text).removesuffix("\n")
     path = write_frame(frame, resolve_out(out))
     return f"Wrote {len(frame)} rows to {path}"
 

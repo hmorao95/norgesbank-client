@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Observations that are text (names, ISINs or dates, in a few dataflows) are
   reported with a warning in the log. `obs_value` holds numbers, so they are
   missing there, as before.
+- Tables printed on the command line no longer have a blank line after every row
+  when the output is redirected to a file on Windows, nor one at the end.
 
 ### Changed
 
