@@ -141,8 +141,9 @@ live` or the CLI. Items below are marked **verified** (seen live) or
 - **Data:** `data/{flow}/{key}` (**verified**) with
   `data/EXR/B.USD.NOK.SP`. Norges Bank documents short keys too
   (`data/SHORT_RATES/.NOWA`, news item of 2023-10-18), so a key may have
-  fewer parts than dimensions (**assumed**), used by `policy_rate()`
-  (`IR/B.KPRA`) and `nowa()` (`SHORT_RATES/B.NOWA`).
+  fewer parts than dimensions (**assumed**), used by `nowa()`
+  (`SHORT_RATES/B.NOWA`). It is a wildcard for the rest: name every
+  dimension where a shortcut promises one series, as `policy_rate()` does.
   - `format=csv` (**verified**): `;`-separated, no leading `STRUCTURE` or
     `DATAFLOW` column; each coded component is followed by a label column
     headed by the concept name (`FREQ;Frequency;BASE_CUR;Base Currency;...`),
@@ -175,10 +176,13 @@ live` or the CLI. Items below are marked **verified** (seen live) or
   `CALCULATED`, `UNIT_MULT`, `COLLECTION` (`C`: "ECB concertation time
   14:15 CET") (**verified**). That some currencies are quoted per 100 units
   (`UNIT_MULT` 2) is **assumed** (Norges Bank's published tables).
-- `IR` holds the policy rate (`KPRA`); NOWA moved from `IR` to
-  `SHORT_RATES` in 2023 (news item). Other dimensions of `IR` and
-  `SHORT_RATES`, and government securities flows (`GOVT_*`), are
-  **unverified**.
+- `IR` has the dimensions `FREQ.INSTRUMENT_TYPE.TENOR.UNIT_MEASURE`. Under
+  `KPRA` it holds three rates told apart by `TENOR`: `SD` (the policy rate,
+  the sight deposit rate), `OL` (overnight lending) and `RR` (reserve rate),
+  all with the label "Key policy rate" (**assumed**: three public clients of
+  the API agree). NOWA moved from `IR` to `SHORT_RATES` in 2023 (news item).
+  Other dimensions of `SHORT_RATES`, and government securities flows
+  (`GOVT_*`), are **unverified**.
 
 ### Errors
 

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `policy_rate()` and the `policy-rate` command return the policy rate alone,
+  one row per date. Since 0.1.0 they asked for `IR/{freq}.KPRA`, which also holds
+  the overnight lending rate and the reserve rate: three rows per date, the
+  overnight lending rate first, told apart only by `tenor`. They now ask for
+  `IR/{freq}.KPRA.SD.R`. For all three rates use `data("IR", "B.KPRA")` or
+  `norgesbank data IR B.KPRA`.
+
+  **Check files saved from them.** The rows are right, but there are three per
+  date: keep those with `tenor` `SD`, or delete the file and fetch it again. A
+  tidy file with the three rates still updates with
+  `update_csv(path, "IR", "B.KPRA")`. With the key of one rate, `update_csv` now
+  raises `ValueError`, instead of leaving the other two at an old date.
+
 ### Changed
 
 - The development lock file moves to wrapkit 0.11.8. The supported range is the

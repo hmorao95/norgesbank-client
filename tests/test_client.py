@@ -32,6 +32,7 @@ from tests.conftest import (
     BASE,  # For the API root
     add_route,  # For serving fixture answers
     fixture,  # For reading fixture files
+    policy_rates,  # For answers holding some of the policy rates
 )
 
 EXR_KEY = "B.USD+JPY.NOK.SP"
@@ -308,11 +309,20 @@ def test_exchange_rates_all_currencies(nb, mocked):
 
 
 def test_policy_rate(nb, mocked):
-    """This function checks policy rate."""
+    """This function checks that the policy rate comes alone, one row per date."""
     add_route("data/IR/B.KPRA", "ir_policy.csv")
+    add_route("data/IR/B.KPRA.SD.R", policy_rates("SD"))
     frame = nb.policy_rate(last_n=2)
+    assert frame["key"].unique().tolist() == ["B.KPRA.SD.R"]
     assert frame["obs_value"].tolist() == [4.0, 4.0]
     assert frame.loc[0, "instrument_type_label"] == "Key policy rate"
+    # The overnight lending rate and the reserve rate stay reachable.
+    rates = nb.data("IR", "B.KPRA", tidy=True)
+    assert rates.groupby("tenor")["value"].first().to_dict() == {
+        "OL": 5.0,
+        "RR": 3.0,
+        "SD": 4.0,
+    }
 
 
 # -- structure -----------------------------------------------------------------
@@ -662,6 +672,33 @@ def test_update_csv_no_dates(nb, mocked, tmp_path):
     add_route("data/EXR/all", "exr_daily.csv")
     nb.update_csv(path, "EXR")
     assert "startPeriod" not in _sent(mocked)
+
+
+def test_update_csv_file_with_three_policy_rates(nb, mocked, tmp_path):
+    """This function checks a file saved when policy_rate() returned three rates: all go on, or the key is refused."""
+    path = tmp_path / "policy.csv"
+    add_route("data/IR/B.KPRA", "ir_policy.csv")
+    add_route("data/IR/B.KPRA.SD.R", policy_rates("SD"))
+    nb.data("IR", "B.KPRA", tidy=True).iloc[[0, 2, 4]].to_csv(path, index=False)
+    written = path.read_bytes()
+    for start in (None, "2026"):
+        with pytest.raises(ValueError, match=r"also holds .* OL, RR.*delete"):
+            nb.update_csv(path, "IR", "B.KPRA.SD.R", start)
+    assert path.read_bytes() == written
+
+    # The key of all three goes on with all three.
+    changed = nb.update_csv(path, "IR", "B.KPRA")
+    assert changed["tenor"].tolist() == ["OL", "RR", "SD"]
+    assert pd.read_csv(path).groupby("date").size().tolist() == [3, 3]
+
+
+def test_update_csv_file_with_the_policy_rate_alone(nb, mocked, tmp_path):
+    """This function checks that a file holding the policy rate alone is updated with its key."""
+    path = tmp_path / "policy.csv"
+    add_route("data/IR/B.KPRA.SD.R", policy_rates("SD"))
+    nb.policy_rate(tidy=True).head(1).to_csv(path, index=False)
+    assert len(nb.update_csv(path, "IR", "B.KPRA.SD.R")) == 1
+    assert pd.read_csv(path)["date"].tolist() == ["2026-01-05", "2026-01-06"]
 
 
 @pytest.mark.parametrize(

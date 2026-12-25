@@ -21,7 +21,8 @@ with NorgesBank() as nb:  # NorgesBank(locale="no") for Norwegian labels
 
     # Shortcuts
     nb.exchange_rates("USD+EUR+JPY", start="2024", tidy=True)
-    nb.policy_rate(start="2020")  # the sight deposit rate
+    nb.policy_rate(start="2020")  # the sight deposit rate, one row per date
+    nb.data("IR", "B.KPRA", start="2020")  # plus overnight lending and reserve rates
     nb.nowa(last_n=5)
 
     # Files
@@ -48,8 +49,13 @@ What the arguments mean:
 | Method | Request | Notes |
 |---|---|---|
 | `exchange_rates(currencies, start, end, freq="B")` | `EXR/{freq}.{currencies}.NOK.SP` | NOK per unit of the base currency; some (JPY, SEK, DKK, ...) per 100 units (`unit_mult` 2) |
-| `policy_rate(start, end, freq="B")` | `IR/{freq}.KPRA` | the key policy rate (sight deposit rate) |
+| `policy_rate(start, end, freq="B")` | `IR/{freq}.KPRA.SD.R` | the key policy rate (sight deposit rate), alone |
 | `nowa(start, end, freq="B")` | `SHORT_RATES/{freq}.NOWA` | every NOWA series of the frequency |
+
+The dataflow `IR` holds two more rates beside the policy rate (`tenor` `SD`):
+the overnight lending rate (`OL`) and the reserve rate (`RR`).
+`data("IR", "B.KPRA")` returns the three, told apart by `tenor`, and
+`data("IR", "B.KPRA.OL.R")` one of them.
 
 Government bond and bill yields and the other dataflows are reached through
 `data()`: list them with `dataflows()` and their codes with `dimensions()`
@@ -99,6 +105,12 @@ The update is wrapkit's `update_frame`: the file is sorted by the dimensions
 and then the date, and the same data gives the same bytes on every run. A
 stored file with other columns than the fetched rows (another flow) raises
 `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
+
+For the policy rate alone, use the key `B.KPRA.SD.R` of the dataflow `IR`. A
+file that also holds the overnight lending rate and the reserve rate (as
+`policy_rate(tidy=True)` returned them up to version 0.2.0) goes on with the key
+`B.KPRA`; the key of one rate raises `ValueError`, as the other two would stop
+at an old date.
 
 ## Cache
 
@@ -150,6 +162,7 @@ norgesbank data EXR B..NOK.SP --start 2024 --tidy --out rates.parquet
 # Shortcuts
 norgesbank exchange-rates USD+EUR --start 2024 --tidy
 norgesbank policy-rate --start 2020
+norgesbank data IR B.KPRA --start 2020  # plus overnight lending and reserve rates
 norgesbank nowa --last-n 5
 
 # Keep a tidy CSV current

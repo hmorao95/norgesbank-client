@@ -313,7 +313,10 @@ class NorgesBankCLI:
         out: str | None = None,
     ) -> str:
         """
-        This method fetches the policy rate (the sight deposit rate).
+        This method fetches the policy rate (the sight deposit rate) alone.
+
+        ``data IR B.KPRA`` gives the overnight lending rate and the reserve
+        rate as well.
 
         Args:
             start: First period.

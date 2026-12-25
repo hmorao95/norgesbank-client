@@ -34,7 +34,10 @@ from wrapkit.http import (
     RateLimit,  # For the request limit
     RetryPolicy,  # For the retry policy
 )
-from wrapkit.incremental import update_frame  # For updating the CSV
+from wrapkit.incremental import (
+    read_existing,  # For reading the stored rows
+    update_frame,  # For updating the CSV
+)
 from wrapkit.io import write_frame  # For writing frames to files
 from wrapkit.log import package_logger  # For the package logger
 
@@ -105,6 +108,12 @@ _NO_DATA = re.compile(
 _TAGS = re.compile(r"<[^>]+>")
 _SPACES = re.compile(r"\s+")
 _DETAIL_CHARS = 300
+
+# The policy rate's series below the frequency: the instrument (KPRA), the
+# tenor and the unit (a rate). The overnight lending rate (tenor OL) and the
+# reserve rate (RR) share the instrument.
+_POLICY_INSTRUMENT = "KPRA"
+_POLICY_RATE = f"{_POLICY_INSTRUMENT}.SD.R"
 
 
 class NorgesBank(BaseClient):
@@ -666,6 +675,11 @@ class NorgesBank(BaseClient):
         """
         This method fetches Norges Bank's policy rate, the sight deposit rate (``IR``, ``KPRA``).
 
+        One series, tenor ``SD``. The overnight lending rate (``OL``) and the
+        reserve rate (``RR``) are published beside it:
+        ``data("IR", "B.KPRA")`` returns the three, told apart by ``tenor``,
+        and ``data("IR", "B.KPRA.OL.R")`` one of them.
+
         Args:
             start: First period (see :meth:`data`).
             end: Last period, inclusive.
@@ -676,7 +690,9 @@ class NorgesBank(BaseClient):
         Returns:
             The observations (see :meth:`data`).
         """
-        return self.data("IR", f"{freq}.KPRA", start, end, last_n=last_n, tidy=tidy)
+        return self.data(
+            "IR", f"{freq}.{_POLICY_RATE}", start, end, last_n=last_n, tidy=tidy
+        )
 
     def nowa(
         self,
@@ -830,6 +846,11 @@ class NorgesBank(BaseClient):
         every run, and a stored file with other columns (another flow's
         dimensions) raises ``wrapkit.incremental.SchemaChangeError``.
 
+        A file of an earlier version that holds the
+        overnight lending rate and the reserve rate beside the policy rate
+        goes on with the key ``B.KPRA``; the key of one rate is refused, as
+        the others would stop at an old date.
+
         Args:
             path: The CSV to create or update.
             flow: The dataflow.
@@ -854,7 +875,11 @@ class NorgesBank(BaseClient):
             if stored:
                 _log.info("%s is up to date", path)
             return fresh
-        dims = [c for c in fresh.columns if c not in {"date", "value", "unit"}]
+        dims = _dimensions(fresh)
+        held = read_existing(path, fresh, ["value"], text_cols=dims)
+        # A file with other columns is left for update_frame to refuse.
+        if stored and set(held.columns) == set(fresh.columns):
+            _check_policy_rates(path, held, self._key(flow, key))
         result = update_frame(
             path,
             fresh,
@@ -876,6 +901,68 @@ class NorgesBank(BaseClient):
 # --------------------------------------------------------------------------- #
 # Helpers
 # --------------------------------------------------------------------------- #
+def _dimensions(tidy: pd.DataFrame) -> list[str]:
+    """
+    This function returns a tidy frame's dimension columns.
+
+    Args:
+        tidy: The tidy rows.
+
+    Returns:
+        Every column but ``date``, ``value`` and ``unit``.
+    """
+    return [c for c in tidy.columns if c not in {"date", "value", "unit"}]
+
+
+def _dates(stored: pd.DataFrame) -> pd.Series:
+    """
+    This function reads the dates of a stored tidy extract.
+
+    Args:
+        stored: The stored rows, their dates as text.
+
+    Returns:
+        The dates (``NaT`` where there is none).
+    """
+    return pd.to_datetime(stored["date"], format="ISO8601", errors="coerce")
+
+
+def _check_policy_rates(path: Path, held: pd.DataFrame, key: str) -> None:
+    """
+    This function refuses to update only some of the central bank rates a file holds.
+
+    ``policy_rate()`` returned the policy rate, the overnight lending rate and
+    the reserve rate up to version 0.2.0. Updating such a file with the key of
+    one of them would leave the others at an old date.
+
+    Args:
+        path: The stored CSV, for the message.
+        held: The stored tidy rows.
+        key: The key asked for.
+
+    Raises:
+        ValueError: If the file holds a rate of the policy-rate instrument
+            that the key leaves out.
+    """
+    if not {"instrument_type", "tenor"} <= set(held.columns):
+        return
+    parts = key.split(".")
+    place = _dimensions(held).index("tenor")
+    asked = parts[place] if place < len(parts) else ""
+    if not asked:  # every tenor
+        return
+    stored = held.loc[held["instrument_type"].eq(_POLICY_INSTRUMENT), "tenor"]
+    if left := sorted(set(stored.dropna()) - set(asked.split("+"))):
+        msg = (
+            f"{path} also holds the rates with tenor {', '.join(left)}, which the "
+            f"key {key} leaves out (OL is the overnight lending rate, RR the reserve "
+            "rate; policy_rate() returned them too up to version 0.2.0). Use a key "
+            f"with every stored rate, such as {parts[0]}.{_POLICY_INSTRUMENT}, "
+            "or delete the file and fetch it again."
+        )
+        raise ValueError(msg)
+
+
 def _flow(flow: str) -> sdmx.FlowRef:
     """
     This function parses a dataflow reference; a bare id belongs to Norges Bank.
@@ -1027,8 +1114,8 @@ def _lookback_start(path: Path, days: int) -> dt.date | None:
     if not {"date", "value"} <= set(stored.columns):
         msg = f"{path} is not a tidy extract (it needs date and value columns)."
         raise ValueError(msg)
-    dims = [c for c in stored.columns if c not in {"date", "value", "unit"}]
-    dates = pd.to_datetime(stored["date"], format="ISO8601", errors="coerce")
+    dims = _dimensions(stored)
+    dates = _dates(stored)
     if dates.isna().all():
         return None
     last = dates.groupby([stored[d] for d in dims]).max() if dims else dates.max()

@@ -45,6 +45,21 @@ def fixture(name: str) -> str:
     return (FIXTURES / name).read_text("utf-8")
 
 
+def policy_rates(*tenors: str) -> str:
+    """
+    This function returns the policy-rate fixture with the rows of some tenors only.
+
+    Args:
+        *tenors: The tenor codes to keep (``SD``, ``OL``, ``RR``).
+
+    Returns:
+        The answer to a key that asks for these tenors.
+    """
+    head, *rows = fixture("ir_policy.csv").splitlines()
+    kept = [r for r in rows if any(f",{tenor}: " in r for tenor in tenors)]
+    return "\n".join([head, *kept]) + "\n"
+
+
 def add_route(
     path: str,
     body: str,
