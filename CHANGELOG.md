@@ -28,6 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   right. The next `update_csv` corrects the unit in every stored row (and counts
   those rows as revised); fetch other saved files again, or replace the unit in
   them.
+- `update_csv` fetches a series that is new to the file from the file's first
+  date. Since 0.1.0 it got the look-back window only (30 days by default), without
+  a warning, when every series in the file was still being published: a currency
+  that Norges Bank adds with its history, or a key with more currencies. This
+  takes one more request, on the run in which the series appears.
+
+  **Check files with an open key** (`B..NOK.SP`), or whose key has grown. Rows
+  missed by an earlier version are not added on their own, as the file already
+  holds the series: run `update_csv` once with the file's first date as `start`.
 
 ### Changed
 

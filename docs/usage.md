@@ -100,7 +100,10 @@ With the extra installed (`pip install "norgesbank-client[polars]"`),
 whole extract (from `start`, if given). Later runs re-fetch from
 `lookback_days` (30 by default) before the earliest of the series' last
 stored dates, append new rows, overwrite revised values and keep the rest.
-An unchanged file is not touched. It returns the rows added or revised.
+A series the file does not hold yet, such as a currency Norges Bank added
+since, is fetched from the file's first date, with one more request; with a
+`start` of your own every series is fetched from there. An unchanged file is
+not touched. It returns the rows added or revised.
 The update is wrapkit's `update_frame`: the file is sorted by the dimensions
 and then the date, and the same data gives the same bytes on every run. A
 stored file with other columns than the fetched rows (another flow) raises

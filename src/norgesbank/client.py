@@ -850,7 +850,9 @@ class NorgesBank(BaseClient):
         The first run writes the full extract (from ``start``). Later runs
         re-fetch from ``lookback_days`` before the earliest of the series'
         last stored dates, append new rows, overwrite revised values and keep
-        older history. An unchanged file is not touched. Use the same flow and
+        older history. A series the file does not hold yet, such as a currency
+        Norges Bank added since, is fetched from the file's first date (one
+        more request). An unchanged file is not touched. Use the same flow and
         key on every run. The update is wrapkit's ``update_frame``: the file
         is sorted by the dimensions and then the date, has the same bytes on
         every run, and a stored file with other columns (another flow's
@@ -877,9 +879,12 @@ class NorgesBank(BaseClient):
         """
         path = Path(path)
         stored = path.exists() and path.stat().st_size > 0
-        if stored and start is None:
-            start = _lookback_start(path, lookback_days)
-        fresh = self.data(flow, key, start, end, tidy=True)
+        lookback = (
+            _lookback_start(path, lookback_days) if stored and start is None else None
+        )
+        fresh = self.data(
+            flow, key, start if lookback is None else lookback, end, tidy=True
+        )
         if fresh.empty:
             # Nothing fetched: no file on a first run, and a stored one is
             # left as it is.
@@ -891,6 +896,8 @@ class NorgesBank(BaseClient):
         # A file with other columns is left for update_frame to refuse.
         if stored and set(held.columns) == set(fresh.columns):
             _check_policy_rates(path, held, self._key(flow, key))
+            if lookback is not None:
+                fresh = self._with_new_series(flow, fresh, held, lookback, end)
             fresh = _with_index_unit(fresh, held)
         result = update_frame(
             path,
@@ -908,6 +915,54 @@ class NorgesBank(BaseClient):
         else:
             _log.info("Added or revised %d rows in %s", len(result.changes), path)
         return result.changes
+
+    def _with_new_series(
+        self,
+        flow: str,
+        fresh: pd.DataFrame,
+        held: pd.DataFrame,
+        lookback: dt.date,
+        end: str | dt.date | None,
+    ) -> pd.DataFrame:
+        """
+        This method adds the earlier rows of series that a stored file does not hold yet.
+
+        The look-back window is meant for series already stored; a new one is
+        fetched from the file's first date, with one request for all of them.
+
+        Args:
+            flow: The dataflow.
+            fresh: The tidy rows of the look-back window.
+            held: The stored tidy rows, with the same columns.
+            lookback: The first day of the look-back window.
+            end: Last period, inclusive.
+
+        Returns:
+            ``fresh``, with the whole period of each new series.
+        """
+        dims = _dimensions(fresh)
+        new = set(_series(fresh, dims)) - set(_series(held, dims))
+        first = _dates(held).min().date()
+        if not new or lookback <= first:
+            return fresh
+        # The new codes of each dimension; the answer can hold other
+        # combinations of them, which are left out below.
+        codes = zip(*new, strict=True)
+        key = ".".join("+".join(sorted(set(part))) for part in codes)
+        _log.info("Series new to the file, fetched from %s: %s", first, key)
+        whole = self.data(flow, key, first, end, tidy=True)
+        if whole.empty:
+            _log.warning(
+                "Series new to the file have rows from %s only, as %s sent nothing "
+                "for %s alone; run update_csv once with start='%s' to complete them",
+                lookback,
+                _SOURCE,
+                key,
+                first,
+            )
+            return fresh
+        wanted = [series in new for series in _series(whole, dims)]
+        return _merged(fresh, whole[wanted], dims)
 
 
 # --------------------------------------------------------------------------- #
@@ -937,6 +992,21 @@ def _dates(stored: pd.DataFrame) -> pd.Series:
         The dates (``NaT`` where there is none).
     """
     return pd.to_datetime(stored["date"], format="ISO8601", errors="coerce")
+
+
+def _series(tidy: pd.DataFrame, dims: list[str]) -> list[tuple[str, ...]]:
+    """
+    This function names the series of each row of a tidy frame.
+
+    Args:
+        tidy: The tidy rows.
+        dims: The dimension columns.
+
+    Returns:
+        The dimension codes of each row (empty text for a missing code).
+    """
+    codes = (tidy[d].astype("string").fillna("").tolist() for d in dims)
+    return list(zip(*codes, strict=True))
 
 
 def _merged(first: pd.DataFrame, then: pd.DataFrame, dims: list[str]) -> pd.DataFrame:

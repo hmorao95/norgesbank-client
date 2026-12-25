@@ -693,6 +693,103 @@ def _write_exr(path, *rows):
     path.write_text("\n".join([EXR_COLUMNS, *lines]) + "\n", encoding="utf-8")
 
 
+def _dates_by_currency(path):
+    """This function returns the stored dates of each currency."""
+    stored = pd.read_csv(path)
+    return stored.groupby("base_cur")["date"].apply(list).to_dict()
+
+
+def test_update_csv_fetches_a_new_series_from_the_files_start(nb, mocked, tmp_path):
+    """This function checks that a series new to the file does not get the look-back window only."""
+    path = tmp_path / "rates.csv"
+    _write_exr(
+        path,
+        ("USD", "2026-01-05", 10.1, "NOK per USD"),
+        ("USD", "2026-03-31", 10.2, "NOK per USD"),
+    )
+    add_route(
+        "data/EXR/.USD+EUR+VND.NOK.SP",
+        _exr_answer(
+            ("B", "USD", "2026-03-31", 10.2),
+            ("B", "VND", "2026-03-31", 0.4),
+            ("M", "EUR", "2026-03", 11.5),
+        ),
+        params={**CSV_EN, "startPeriod": "2026-03-01"},
+    )
+    # The codes of the two new series, combined: the answer also holds others.
+    add_route(
+        "data/EXR/B+M.EUR+VND.NOK.SP",
+        _exr_answer(
+            ("B", "VND", "2026-01-05", 0.3),
+            ("B", "VND", "2026-03-31", 0.4),
+            ("M", "EUR", "2026-02", 11.4),
+            ("M", "EUR", "2026-03", 11.5),
+            ("M", "VND", "2026-02", 0.35),
+        ),
+        params={**CSV_EN, "startPeriod": "2026-01-05"},
+    )
+    changed = nb.update_csv(path, "EXR", ".USD+EUR+VND.NOK.SP")
+    assert _dates_by_currency(path) == {
+        "EUR": ["2026-02-01", "2026-03-01"],
+        "USD": ["2026-01-05", "2026-03-31"],
+        "VND": ["2026-01-05", "2026-03-31"],
+    }
+    assert len(changed) == 4
+    # The file now holds the three series: one request is enough again.
+    before = len(mocked.calls)
+    mocked.replace(
+        responses.GET,
+        f"{BASE}/data/EXR/.USD+EUR+VND.NOK.SP",
+        body=_exr_answer(("B", "USD", "2026-03-31", 10.2)),
+        content_type="text/csv",
+    )
+    assert nb.update_csv(path, "EXR", ".USD+EUR+VND.NOK.SP").empty
+    assert len(mocked.calls) == before + 1
+
+
+@pytest.mark.parametrize(
+    ("first", "start"),
+    [("2026-03-30", None), ("2026-01-05", "2026-03")],
+)
+def test_update_csv_new_series_inside_the_fetched_period(
+    nb, mocked, tmp_path, first, start
+):
+    """This function checks that nothing more is asked when the period fetched reaches back far enough, or was given."""
+    path = tmp_path / "rates.csv"
+    _write_exr(
+        path,
+        ("USD", first, 10.1, "NOK per USD"),
+        ("USD", "2026-03-31", 10.2, "NOK per USD"),
+    )
+    add_route(
+        "data/EXR/B..NOK.SP",
+        _exr_answer(("B", "USD", "2026-03-31", 10.2), ("B", "VND", "2026-03-31", 0.4)),
+    )
+    assert len(nb.update_csv(path, "EXR", "B..NOK.SP", start)) == 1
+    assert len(mocked.calls) == 1
+
+
+def test_update_csv_new_series_without_an_answer_of_its_own(
+    nb, mocked, tmp_path, caplog
+):
+    """This function checks that a new series which cannot be completed is named in a warning."""
+    path = tmp_path / "rates.csv"
+    _write_exr(
+        path,
+        ("USD", "2026-01-05", 10.1, "NOK per USD"),
+        ("USD", "2026-03-31", 10.2, "NOK per USD"),
+    )
+    add_route(
+        "data/EXR/B..NOK.SP",
+        _exr_answer(("B", "USD", "2026-03-31", 10.2), ("B", "VND", "2026-03-31", 0.4)),
+    )
+    add_route("data/EXR/B.VND.NOK.SP", "No Results Found", status=404)
+    with caplog.at_level("WARNING", logger="norgesbank"):
+        assert len(nb.update_csv(path, "EXR", "B..NOK.SP")) == 1
+    assert "B.VND.NOK.SP" in caplog.text
+    assert "start='2026-01-05'" in caplog.text
+
+
 @pytest.mark.parametrize("start", [None, "2026-03"])
 def test_update_csv_corrects_the_unit_of_stored_krone_indices(
     nb, mocked, tmp_path, start
