@@ -204,7 +204,8 @@ class NorgesBankCLI:
             flow: The dataflow.
             dimension: The dimension id (any case).
             search: Keep codes whose code or name contains this text.
-            with_data: Keep only the codes that have data.
+            with_data: Keep only the codes that have data (dimensions only,
+                not attributes).
 
         Returns:
             The codes as CSV text.

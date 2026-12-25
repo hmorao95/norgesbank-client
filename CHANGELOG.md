@@ -37,6 +37,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Check files with an open key** (`B..NOK.SP`), or whose key has grown. Rows
   missed by an earlier version are not added on their own, as the file already
   holds the series: run `update_csv` once with the file's first date as `start`.
+- `codes(flow, attribute, with_data=True)` raises `ValueError`. It returned an
+  empty table, as if no code had data: the service answers this for dimensions
+  only.
+- A mapping key is checked as a text key is: `data(flow, {})` asks for every series
+  (in a dataflow of three dimensions the address lost the dataflow and the request
+  failed), and a code such as `"USD,EUR"` raises `ValueError` instead of returning
+  an empty frame.
+- `exchange_rates([])`, or any other empty selection, raises `ValueError`. It
+  returned every currency; pass `None` for that.
 
 ### Changed
 

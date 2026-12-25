@@ -415,13 +415,15 @@ class NorgesBank(BaseClient):
             search: Keep only codes whose code or name contains this text
                 (case-insensitive).
             with_data: Keep only the codes that have data (one more request,
-                see :meth:`availability`).
+                see :meth:`availability`). The service answers this for
+                dimensions only, not for attributes.
 
         Returns:
             Columns ``code`` and ``name``, in the code list's order.
 
         Raises:
-            ValueError: If the dataflow has no such dimension.
+            ValueError: If the dataflow has no such dimension, or
+                ``with_data`` is asked for an attribute.
         """
         spec = self.structure(flow)
         wanted = str(dimension).strip().upper()
@@ -431,6 +433,12 @@ class NorgesBank(BaseClient):
         if found is None:
             dims = ", ".join(d.id for d in spec.dimensions)
             msg = f"{spec.flow.id} has no dimension {dimension!r}; its dimensions are {dims}."
+            raise ValueError(msg)
+        if with_data and found not in spec.dimensions:
+            msg = (
+                f"{dimension!r} is an attribute of {spec.flow.id}: {_SOURCE} lists "
+                "the codes with data for dimensions only. Leave with_data out."
+            )
             raise ValueError(msg)
         listing = spec.codelists.get(found.codelist, {}) if found.codelist else {}
         frame = pd.DataFrame(
@@ -518,9 +526,8 @@ class NorgesBank(BaseClient):
         """
         if key is None:
             return "all"
-        if isinstance(key, str):
-            return sdmx.key_text(key, example="B.USD.NOK.SP")
-        return self.build_key(flow, key) or "all"
+        text = key if isinstance(key, str) else self.build_key(flow, key)
+        return sdmx.key_text(text, example="B.USD.NOK.SP")
 
     @overload
     def data(
@@ -669,8 +676,15 @@ class NorgesBank(BaseClient):
 
         Returns:
             The observations (see :meth:`data`).
+
+        Raises:
+            ValueError: If ``currencies`` is empty.
         """
-        key = f"{freq}.{sdmx.codes_text(currencies)}.NOK.SP"
+        bases = sdmx.codes_text(currencies)
+        if currencies is not None and not bases:
+            msg = f"currencies={currencies!r} names no currency; pass None for all."
+            raise ValueError(msg)
+        key = f"{freq}.{bases}.NOK.SP"
         return self.data("EXR", key, start, end, last_n=last_n, wide=wide, tidy=tidy)
 
     def policy_rate(

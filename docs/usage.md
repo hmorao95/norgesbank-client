@@ -43,6 +43,8 @@ What the arguments mean:
 - `start` and `end` take `2024`, `2024-Q2`, `2024-06`, `2024-06-03` or a
   `datetime.date`; both are inclusive.
 - `first_n` / `last_n` keep the first or last observations of each series.
+- `with_data=True` in `codes` works for dimensions, not for attributes: the
+  service does not say which attribute codes have data.
 
 ## Shortcuts
 

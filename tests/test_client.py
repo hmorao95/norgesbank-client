@@ -308,6 +308,14 @@ def test_exchange_rates_all_currencies(nb, mocked):
     assert mocked.calls[0].request.url.startswith(f"{BASE}/data/EXR/M..NOK.SP?")
 
 
+@pytest.mark.parametrize("currencies", [[], "", pd.Series([], dtype=str)])
+def test_exchange_rates_refuses_an_empty_selection(nb, mocked, currencies):
+    """This function checks that an empty selection of currencies is not read as all of them."""
+    add_route("data/EXR/B..NOK.SP", "exr_daily.csv")
+    with pytest.raises(ValueError, match="names no currency"):
+        nb.exchange_rates(currencies)
+
+
 def test_policy_rate(nb, mocked):
     """This function checks that the policy rate comes alone, one row per date."""
     add_route("data/IR/B.KPRA", "ir_policy.csv")
@@ -441,6 +449,27 @@ def test_codes_with_data(nb, mocked):
         "USD",
         "JPY",
     ]
+
+
+def test_codes_with_data_refuses_an_attribute(nb, mocked):
+    """This function checks that an attribute, for which the service lists no codes with data, is refused."""
+    add_route("dataflow/NB/EXR/latest", "structure_exr.xml")
+    add_route("availableconstraint/NB,EXR/all", "available_exr.xml")
+    with pytest.raises(ValueError, match="'unit_mult' is an attribute"):
+        nb.codes("EXR", "unit_mult", with_data=True)
+    assert len(mocked.calls) == 1  # the structure only
+
+
+def test_mapping_key_is_checked_like_a_text_key(nb, mocked):
+    """This function checks that an open mapping asks for all series and one with a wrong code is refused."""
+    add_route("dataflow/NB/EXR/latest", "structure_exr.xml")
+    add_route("data/EXR/...", "exr_daily.csv")
+    add_route("data/EXR/B.USD,JPY..", "No Results Found", status=404)
+    add_route("data/EXR/all", "exr_daily.csv")
+    assert len(nb.data("EXR", {})) == 4
+    assert urlsplit(mocked.calls[-1].request.url).path == "/api/data/EXR/all"
+    with pytest.raises(ValueError, match="not a series key"):
+        nb.data("EXR", {"freq": "B", "base_cur": "USD,JPY"})
 
 
 def test_build_key_and_mapping_key(nb, mocked):
