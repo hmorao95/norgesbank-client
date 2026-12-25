@@ -46,11 +46,13 @@ from norgesbank.exceptions import (
     NorgesBankError,  # For the base package error
     NorgesBankHTTPError,  # For refused requests
 )
-from norgesbank.sdmx_csv import SOURCE as _SOURCE  # For naming the service in messages
 from norgesbank.sdmx_csv import (
+    INDEX_UNIT,  # For the unit of the krone's index numbers
+    KRONE_INDICES,  # For the codes of the krone's index numbers
     long_frame,  # For the long data frame
     tidy_frame,  # For the tidy data frame
 )
+from norgesbank.sdmx_csv import SOURCE as _SOURCE  # For naming the service in messages
 
 if TYPE_CHECKING:
     import datetime as dt  # For the date bound type hints
@@ -114,6 +116,10 @@ _DETAIL_CHARS = 300
 # reserve rate (RR) share the instrument.
 _POLICY_INSTRUMENT = "KPRA"
 _POLICY_RATE = f"{_POLICY_INSTRUMENT}.SD.R"
+
+# The tidy unit that versions up to 0.2.0 gave the krone's index numbers
+# ("NOK per I44").
+_OLD_INDEX_UNIT = rf" per (?:\d+ )?(?:{'|'.join(KRONE_INDICES)})$"
 
 
 class NorgesBank(BaseClient):
@@ -645,7 +651,10 @@ class NorgesBank(BaseClient):
         This method fetches Norges Bank's exchange rates against the krone (dataflow ``EXR``).
 
         The rates are NOK per unit (or per 100 units, see ``unit_mult``) of
-        the base currency, fixed around 14:15 CET.
+        the base currency, fixed around 14:15 CET. The dataflow also holds two
+        index numbers of the krone under the same dimension, ``I44``
+        (import-weighted) and ``TWI`` (trade-weighted): they come with
+        ``currencies=None`` and are not prices of a currency.
 
         Args:
             currencies: Base currencies: ``"USD"``, ``"USD+EUR"`` or a list;
@@ -655,7 +664,8 @@ class NorgesBank(BaseClient):
             freq: ``B`` (business days, default), ``M``, ``Q`` or ``A``.
             last_n: Only the last ``n`` observations of each series.
             wide: One column per series key.
-            tidy: The tidy shape; ``unit`` reads ``NOK per 100 JPY``.
+            tidy: The tidy shape; ``unit`` reads ``NOK per 100 JPY``, and
+                ``index`` for ``I44`` and ``TWI``.
 
         Returns:
             The observations (see :meth:`data`).
@@ -846,7 +856,8 @@ class NorgesBank(BaseClient):
         every run, and a stored file with other columns (another flow's
         dimensions) raises ``wrapkit.incremental.SchemaChangeError``.
 
-        A file of an earlier version that holds the
+        Files of earlier versions: krone indices stored in kroner (``NOK per
+        I44``) get the unit ``index`` in every row. A file that holds the
         overnight lending rate and the reserve rate beside the policy rate
         goes on with the key ``B.KPRA``; the key of one rate is refused, as
         the others would stop at an old date.
@@ -880,6 +891,7 @@ class NorgesBank(BaseClient):
         # A file with other columns is left for update_frame to refuse.
         if stored and set(held.columns) == set(fresh.columns):
             _check_policy_rates(path, held, self._key(flow, key))
+            fresh = _with_index_unit(fresh, held)
         result = update_frame(
             path,
             fresh,
@@ -925,6 +937,44 @@ def _dates(stored: pd.DataFrame) -> pd.Series:
         The dates (``NaT`` where there is none).
     """
     return pd.to_datetime(stored["date"], format="ISO8601", errors="coerce")
+
+
+def _merged(first: pd.DataFrame, then: pd.DataFrame, dims: list[str]) -> pd.DataFrame:
+    """
+    This function joins two sets of tidy rows, keeping the second where both hold a row.
+
+    Args:
+        first: Tidy rows.
+        then: Tidy rows with the same columns.
+        dims: The dimension columns.
+
+    Returns:
+        One row per series and date.
+    """
+    rows = pd.concat([first, then[first.columns]], ignore_index=True)
+    return rows.drop_duplicates(["date", *dims], keep="last", ignore_index=True)
+
+
+def _with_index_unit(fresh: pd.DataFrame, held: pd.DataFrame) -> pd.DataFrame:
+    """
+    This function adds the stored krone indices whose unit is in kroner, with the right unit.
+
+    Without them, a file of an earlier version would hold two units for one
+    series: the right one inside the look-back window and the old one before.
+
+    Args:
+        fresh: The fetched tidy rows.
+        held: The stored tidy rows, with the same columns.
+
+    Returns:
+        ``fresh``, with the corrected rows of the file it does not hold.
+    """
+    unit = held["unit"].astype("string").fillna("")
+    wrong = held[unit.str.contains(_OLD_INDEX_UNIT)]
+    if wrong.empty:
+        return fresh
+    right = wrong.assign(date=_dates(wrong), unit=INDEX_UNIT)
+    return _merged(right[fresh.columns], fresh, _dimensions(fresh))
 
 
 def _check_policy_rates(path: Path, held: pd.DataFrame, key: str) -> None:

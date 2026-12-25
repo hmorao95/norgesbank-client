@@ -26,6 +26,12 @@ if TYPE_CHECKING:
 #: The source named in messages and frames.
 SOURCE = "Norges Bank"
 
+#: The base codes of the exchange-rate dataflow that are index numbers of the
+#: krone, not currencies: import-weighted (I44) and trade-weighted (TWI).
+KRONE_INDICES = ("I44", "TWI")
+#: Their tidy ``unit``.
+INDEX_UNIT = "index"
+
 # SDMX-CSV 2.0 with ``labels=both``, as ``format=sdmx-csv`` answers: a header
 # cell is ``ID:Name``, a coded cell ``CODE: Name`` and the dataflow cell
 # ``NB:EXR(1.0): Exchange rates``.
@@ -159,7 +165,8 @@ def tidy_frame(long: pd.DataFrame) -> pd.DataFrame:
 
     ``unit`` is ``UNIT_MEASURE`` with ``UNIT_MULT`` folded in, where the
     dataflow has them. Exchange rates (``BASE_CUR`` and ``QUOTE_CUR``) read
-    ``NOK per USD`` or, with a multiplier, ``NOK per 100 JPY``.
+    ``NOK per USD`` or, with a multiplier, ``NOK per 100 JPY``; the krone's
+    index numbers in that dataflow (:data:`KRONE_INDICES`) read ``index``.
 
     Args:
         long: The typed long frame.
@@ -180,6 +187,9 @@ def tidy_frame(long: pd.DataFrame) -> pd.DataFrame:
         )
         power = pd.to_numeric(mult, errors="coerce").fillna(0).astype(int)
         per = power.map(lambda p: "" if p == 0 else f"{10**p} ")
-        long["unit_measure"] = long["quote_cur"] + " per " + per + long["base_cur"]
+        rate = long["quote_cur"] + " per " + per + long["base_cur"]
+        long["unit_measure"] = rate.mask(
+            long["base_cur"].isin(KRONE_INDICES), INDEX_UNIT
+        )
         long = long.drop(columns=["unit_mult"], errors="ignore")
     return sdmx.to_tidy(long)

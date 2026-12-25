@@ -176,6 +176,9 @@ live` or the CLI. Items below are marked **verified** (seen live) or
   `CALCULATED`, `UNIT_MULT`, `COLLECTION` (`C`: "ECB concertation time
   14:15 CET") (**verified**). That some currencies are quoted per 100 units
   (`UNIT_MULT` 2) is **assumed** (Norges Bank's published tables).
+  `BASE_CUR` also holds two index numbers of the krone, `I44` and `TWI`
+  (`UNIT_MULT` 0, `CALCULATED` true): `tidy_frame` gives them the unit
+  `index` (**assumed**, from an answer kept by another public client).
 - `IR` has the dimensions `FREQ.INSTRUMENT_TYPE.TENOR.UNIT_MEASURE`. Under
   `KPRA` it holds three rates told apart by `TENOR`: `SD` (the policy rate,
   the sight deposit rate), `OL` (overnight lending) and `RR` (reserve rate),

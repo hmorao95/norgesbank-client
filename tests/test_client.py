@@ -674,6 +674,52 @@ def test_update_csv_no_dates(nb, mocked, tmp_path):
     assert "startPeriod" not in _sent(mocked)
 
 
+EXR_COLUMNS = "date,freq,base_cur,quote_cur,tenor,value,unit"
+
+
+def _exr_answer(*rows):
+    """This function returns an exchange-rate answer holding (frequency, currency, date, value) rows."""
+    head = fixture("exr_daily.csv").splitlines()[0]
+    lines = [
+        f"dataflow,NB:EXR(1.0): Exchange rates,I,{freq}: x,{code}: x,NOK: x,SP: Spot,{day},{value},4,false,0: Units,C: x"
+        for freq, code, day, value in rows
+    ]
+    return "\n".join([head, *lines]) + "\n"
+
+
+def _write_exr(path, *rows):
+    """This function stores a tidy extract of (currency, date, value, unit) business-day rows."""
+    lines = [f"{day},B,{code},NOK,SP,{value},{unit}" for code, day, value, unit in rows]
+    path.write_text("\n".join([EXR_COLUMNS, *lines]) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("start", [None, "2026-03"])
+def test_update_csv_corrects_the_unit_of_stored_krone_indices(
+    nb, mocked, tmp_path, start
+):
+    """This function checks that a file with ``NOK per I44`` does not end up with two units for one series."""
+    path = tmp_path / "rates.csv"
+    _write_exr(
+        path,
+        ("I44", "2026-01-05", 110.123, "NOK per I44"),
+        ("I44", "2026-03-31", 111.0, "NOK per I44"),
+        ("USD", "2026-01-05", 10.1, "NOK per USD"),
+        ("USD", "2026-03-31", 10.2, "NOK per USD"),
+    )
+    add_route(
+        "data/EXR/B..NOK.SP",
+        _exr_answer(
+            ("B", "I44", "2026-03-31", 111.0), ("B", "USD", "2026-03-31", 10.2)
+        ),
+    )
+    changed = nb.update_csv(path, "EXR", "B..NOK.SP", start)
+    assert changed["unit"].tolist() == ["index", "index"]
+    stored = pd.read_csv(path)
+    assert stored["unit"].tolist() == ["index", "index", "NOK per USD", "NOK per USD"]
+    assert stored["value"].tolist() == [110.123, 111.0, 10.1, 10.2]
+    assert nb.update_csv(path, "EXR", "B..NOK.SP", start).empty
+
+
 def test_update_csv_file_with_three_policy_rates(nb, mocked, tmp_path):
     """This function checks a file saved when policy_rate() returned three rates: all go on, or the key is refused."""
     path = tmp_path / "policy.csv"

@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tidy file with the three rates still updates with
   `update_csv(path, "IR", "B.KPRA")`. With the key of one rate, `update_csv` now
   raises `ValueError`, instead of leaving the other two at an old date.
+- In the tidy shape, the krone indices `I44` (import-weighted) and `TWI`
+  (trade-weighted), which come with `exchange_rates()` without currencies and
+  with keys such as `B..NOK.SP`, have the unit `index`. Since 0.1.0 it read
+  `NOK per I44` and `NOK per TWI`, as if they were currencies. The values were
+  right. The next `update_csv` corrects the unit in every stored row (and counts
+  those rows as revised); fetch other saved files again, or replace the unit in
+  them.
 
 ### Changed
 

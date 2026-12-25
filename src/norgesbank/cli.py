@@ -278,7 +278,8 @@ class NorgesBankCLI:
         This method fetches exchange rates against the krone (NOK per unit of currency).
 
         Args:
-            currencies: Base currencies (``USD+EUR``); all when left out.
+            currencies: Base currencies (``USD+EUR``); all when left out,
+                with the krone's index numbers ``I44`` and ``TWI``.
             start: First period.
             end: Last period, inclusive.
             freq: ``B`` (business days), ``M``, ``Q`` or ``A``.

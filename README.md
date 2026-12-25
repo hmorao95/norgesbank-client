@@ -104,7 +104,7 @@ What the arguments mean:
 
 | Method | Request | Notes |
 |---|---|---|
-| `exchange_rates(currencies, start, end, freq="B")` | `EXR/{freq}.{currencies}.NOK.SP` | NOK per unit of the base currency; some (JPY, SEK, DKK, ...) per 100 units (`unit_mult` 2) |
+| `exchange_rates(currencies, start, end, freq="B")` | `EXR/{freq}.{currencies}.NOK.SP` | NOK per unit of the base currency; some (JPY, SEK, DKK, ...) per 100 units (`unit_mult` 2). Without `currencies` the two index numbers of the krone come along: `I44` (import-weighted) and `TWI` (trade-weighted) |
 | `policy_rate(start, end, freq="B")` | `IR/{freq}.KPRA.SD.R` | the key policy rate (sight deposit rate), alone |
 | `nowa(start, end, freq="B")` | `SHORT_RATES/{freq}.NOWA` | every NOWA series of the frequency |
 
@@ -142,8 +142,8 @@ out.
 `tidy=True` returns `date`, the key's dimensions (string codes), `value`
 (float) and `unit`. `unit` is `UNIT_MEASURE` with `UNIT_MULT` folded in where
 the dataflow has them (`R`, `V millions`); for exchange rates it reads
-`NOK per USD` or `NOK per 100 JPY`. Rows are sorted by the dimensions, then
-date.
+`NOK per USD` or `NOK per 100 JPY`, and `index` for the krone indices `I44`
+and `TWI`. Rows are sorted by the dimensions, then date.
 
 ### Polars
 
