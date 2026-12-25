@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The development lock file moves to wrapkit 0.11.8. The supported range is the
+  same (`wrapkit>=0.11,<0.12`).
 - `update_csv` runs on wrapkit's shared update, `wrapkit.incremental.update_frame`,
   instead of chaining `read_existing`, `select_new`, `upsert` and
   `write_frame` itself. What it adds, keeps and returns is unchanged (the
