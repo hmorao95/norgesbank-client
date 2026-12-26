@@ -9,7 +9,10 @@ import pytest  # For parametrising and expected exits
 
 from norgesbank import cli as cli_module  # For the console-script entry point
 from norgesbank.cli import main  # For running commands
-from tests.conftest import add_route  # For serving fixture answers
+from tests.conftest import (
+    add_route,  # For serving fixture answers
+    policy_rates,  # For the answer holding the policy rate alone
+)
 
 
 def test_data_csv(mocked, capsys):
@@ -30,6 +33,14 @@ def test_data_wide_flag_anywhere(mocked):
     assert text.splitlines()[0] == "date,B.JPY.NOK.SP,B.USD.NOK.SP"
 
 
+def test_printed_csv_has_no_blank_lines(mocked):
+    """This function checks that the text Fire prints has plain line ends and none at the end (Fire adds one)."""
+    add_route("data/EXR/all", "exr_daily.csv")
+    text = main(["data", "EXR", "--tidy"])
+    assert "\r" not in text
+    assert not text.endswith("\n")
+
+
 def test_data_to_file(mocked, tmp_path):
     """This function checks data to file."""
     add_route("data/EXR/all", "exr_daily.csv")
@@ -44,9 +55,14 @@ def test_shortcuts(mocked):
     """This function checks shortcuts."""
     add_route("data/EXR/B.USD+JPY.NOK.SP", "exr_daily.csv")
     add_route("data/IR/B.KPRA", "ir_policy.csv")
+    add_route("data/IR/B.KPRA.SD.R", policy_rates("SD"))
     add_route("data/SHORT_RATES/M.NOWA", "nowa.csv")
     assert "NOK per 100 JPY" in main(["exchange-rates", "USD+JPY", "--tidy"])
-    assert "KPRA" in main(["policy-rate", "--start", "2026", "--last-n", "1"])
+    assert main(["policy-rate", "--start", "2026", "--tidy"]).splitlines() == [
+        "date,freq,instrument_type,tenor,unit_measure,value,unit",
+        "2026-01-05,B,KPRA,SD,R,4.0,R",
+        "2026-01-06,B,KPRA,SD,R,4.0,R",
+    ]
     assert "NOWA" in main(["nowa", "--freq", "M", "--tidy"])
 
 

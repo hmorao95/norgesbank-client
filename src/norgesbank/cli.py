@@ -117,7 +117,11 @@ def _emit(frame: Any, out: str | None) -> str:
         The CSV text, or a status line naming the file written.
     """
     if out is None:
-        return str(frame.to_csv(index=False, date_format="%Y-%m-%d"))
+        # Printing turns "\n" into the system's line end and Fire adds the last
+        # one: pandas' own would leave blank lines in redirected output on
+        # Windows.
+        text = frame.to_csv(index=False, date_format="%Y-%m-%d", lineterminator="\n")
+        return str(text).removesuffix("\n")
     path = write_frame(frame, resolve_out(out))
     return f"Wrote {len(frame)} rows to {path}"
 
@@ -136,7 +140,7 @@ class NorgesBankCLI:
         This method captures options shared by every subcommand and sets up logging.
 
         Args:
-            locale: Language of the labels (``en`` or ``no``).
+            locale: Language of the data's labels (``en`` or ``no``).
             log_level: Console log threshold: ``DEBUG``, ``INFO``, ``WARNING``
                 (default, quiet) or ``ERROR``. Log lines go to stderr, so
                 command output on stdout stays clean.
@@ -204,7 +208,8 @@ class NorgesBankCLI:
             flow: The dataflow.
             dimension: The dimension id (any case).
             search: Keep codes whose code or name contains this text.
-            with_data: Keep only the codes that have data.
+            with_data: Keep only the codes that have data (dimensions only,
+                not attributes).
 
         Returns:
             The codes as CSV text.
@@ -278,7 +283,8 @@ class NorgesBankCLI:
         This method fetches exchange rates against the krone (NOK per unit of currency).
 
         Args:
-            currencies: Base currencies (``USD+EUR``); all when left out.
+            currencies: Base currencies (``USD+EUR``); all when left out,
+                with the krone's index numbers ``I44`` and ``TWI``.
             start: First period.
             end: Last period, inclusive.
             freq: ``B`` (business days), ``M``, ``Q`` or ``A``.
@@ -313,7 +319,10 @@ class NorgesBankCLI:
         out: str | None = None,
     ) -> str:
         """
-        This method fetches the policy rate (the sight deposit rate).
+        This method fetches the policy rate (the sight deposit rate) alone.
+
+        ``data IR B.KPRA`` gives the overnight lending rate and the reserve
+        rate as well.
 
         Args:
             start: First period.

@@ -34,7 +34,10 @@ from wrapkit.http import (
     RateLimit,  # For the request limit
     RetryPolicy,  # For the retry policy
 )
-from wrapkit.incremental import update_frame  # For updating the CSV
+from wrapkit.incremental import (
+    read_existing,  # For reading the stored rows
+    update_frame,  # For updating the CSV
+)
 from wrapkit.io import write_frame  # For writing frames to files
 from wrapkit.log import package_logger  # For the package logger
 
@@ -43,11 +46,13 @@ from norgesbank.exceptions import (
     NorgesBankError,  # For the base package error
     NorgesBankHTTPError,  # For refused requests
 )
-from norgesbank.sdmx_csv import SOURCE as _SOURCE  # For naming the service in messages
 from norgesbank.sdmx_csv import (
+    INDEX_UNIT,  # For the unit of the krone's index numbers
+    KRONE_INDICES,  # For the codes of the krone's index numbers
     long_frame,  # For the long data frame
     tidy_frame,  # For the tidy data frame
 )
+from norgesbank.sdmx_csv import SOURCE as _SOURCE  # For naming the service in messages
 
 if TYPE_CHECKING:
     import datetime as dt  # For the date bound type hints
@@ -106,6 +111,16 @@ _TAGS = re.compile(r"<[^>]+>")
 _SPACES = re.compile(r"\s+")
 _DETAIL_CHARS = 300
 
+# The policy rate's series below the frequency: the instrument (KPRA), the
+# tenor and the unit (a rate). The overnight lending rate (tenor OL) and the
+# reserve rate (RR) share the instrument.
+_POLICY_INSTRUMENT = "KPRA"
+_POLICY_RATE = f"{_POLICY_INSTRUMENT}.SD.R"
+
+# The tidy unit that versions up to 0.2.0 gave the krone's index numbers
+# ("NOK per I44").
+_OLD_INDEX_UNIT = rf" per (?:\d+ )?(?:{'|'.join(KRONE_INDICES)})$"
+
 
 class NorgesBank(BaseClient):
     """
@@ -154,7 +169,10 @@ class NorgesBank(BaseClient):
 
         Args:
             base_url: Root URL of the API.
-            locale: Language of the labels, ``"en"`` (default) or ``"no"``.
+            locale: Language of the labels in :meth:`data` and the
+                shortcuts, ``"en"`` (default) or ``"no"``. The names in
+                :meth:`dataflows`, :meth:`dimensions` and :meth:`codes` are
+                English either way.
             timeout: Per-request timeout in seconds.
             session: An existing :class:`requests.Session` to reuse. When
                 omitted, the client creates and owns one.
@@ -300,8 +318,8 @@ class NorgesBank(BaseClient):
         the client.
 
         Args:
-            search: Keep only the dataflows whose id or name contains this
-                text (case-insensitive).
+            search: Keep only the dataflows whose id or English name
+                contains this text (case-insensitive).
 
         Returns:
             Columns ``agency``, ``flow``, ``version``, ``name`` and
@@ -400,13 +418,15 @@ class NorgesBank(BaseClient):
             search: Keep only codes whose code or name contains this text
                 (case-insensitive).
             with_data: Keep only the codes that have data (one more request,
-                see :meth:`availability`).
+                see :meth:`availability`). The service answers this for
+                dimensions only, not for attributes.
 
         Returns:
             Columns ``code`` and ``name``, in the code list's order.
 
         Raises:
-            ValueError: If the dataflow has no such dimension.
+            ValueError: If the dataflow has no such dimension, or
+                ``with_data`` is asked for an attribute.
         """
         spec = self.structure(flow)
         wanted = str(dimension).strip().upper()
@@ -416,6 +436,12 @@ class NorgesBank(BaseClient):
         if found is None:
             dims = ", ".join(d.id for d in spec.dimensions)
             msg = f"{spec.flow.id} has no dimension {dimension!r}; its dimensions are {dims}."
+            raise ValueError(msg)
+        if with_data and found not in spec.dimensions:
+            msg = (
+                f"{dimension!r} is an attribute of {spec.flow.id}: {_SOURCE} lists "
+                "the codes with data for dimensions only. Leave with_data out."
+            )
             raise ValueError(msg)
         listing = spec.codelists.get(found.codelist, {}) if found.codelist else {}
         frame = pd.DataFrame(
@@ -445,9 +471,21 @@ class NorgesBank(BaseClient):
 
         Returns:
             The key, such as ``B.USD+EUR.NOK.SP``.
+
+        Raises:
+            ValueError: If a list of codes is empty, or the dataflow has no
+                such dimension.
         """
+        codes = dict(values or {})
+        for dim, value in codes.items():
+            if value is None or isinstance(value, str):
+                continue
+            codes[dim] = sdmx.codes_text(value)
+            if not codes[dim]:
+                msg = f"{dim}={value!r} names no code; pass None for any."
+                raise ValueError(msg)
         spec = self.structure(flow)
-        return sdmx.build_key([d.id for d in spec.dimensions], dict(values or {}))
+        return sdmx.build_key([d.id for d in spec.dimensions], codes)
 
     def availability(
         self, flow: str, key: str | Mapping[str, object] | None = None
@@ -503,9 +541,8 @@ class NorgesBank(BaseClient):
         """
         if key is None:
             return "all"
-        if isinstance(key, str):
-            return sdmx.key_text(key, example="B.USD.NOK.SP")
-        return self.build_key(flow, key) or "all"
+        text = key if isinstance(key, str) else self.build_key(flow, key)
+        return sdmx.key_text(text, example="B.USD.NOK.SP")
 
     @overload
     def data(
@@ -636,7 +673,10 @@ class NorgesBank(BaseClient):
         This method fetches Norges Bank's exchange rates against the krone (dataflow ``EXR``).
 
         The rates are NOK per unit (or per 100 units, see ``unit_mult``) of
-        the base currency, fixed around 14:15 CET.
+        the base currency, fixed around 14:15 CET. The dataflow also holds two
+        index numbers of the krone under the same dimension, ``I44``
+        (import-weighted) and ``TWI`` (trade-weighted): they come with
+        ``currencies=None`` and are not prices of a currency.
 
         Args:
             currencies: Base currencies: ``"USD"``, ``"USD+EUR"`` or a list;
@@ -646,12 +686,20 @@ class NorgesBank(BaseClient):
             freq: ``B`` (business days, default), ``M``, ``Q`` or ``A``.
             last_n: Only the last ``n`` observations of each series.
             wide: One column per series key.
-            tidy: The tidy shape; ``unit`` reads ``NOK per 100 JPY``.
+            tidy: The tidy shape; ``unit`` reads ``NOK per 100 JPY``, and
+                ``index`` for ``I44`` and ``TWI``.
 
         Returns:
             The observations (see :meth:`data`).
+
+        Raises:
+            ValueError: If ``currencies`` is empty.
         """
-        key = f"{freq}.{sdmx.codes_text(currencies)}.NOK.SP"
+        bases = sdmx.codes_text(currencies)
+        if currencies is not None and not bases:
+            msg = f"currencies={currencies!r} names no currency; pass None for all."
+            raise ValueError(msg)
+        key = f"{freq}.{bases}.NOK.SP"
         return self.data("EXR", key, start, end, last_n=last_n, wide=wide, tidy=tidy)
 
     def policy_rate(
@@ -666,6 +714,11 @@ class NorgesBank(BaseClient):
         """
         This method fetches Norges Bank's policy rate, the sight deposit rate (``IR``, ``KPRA``).
 
+        One series, tenor ``SD``. The overnight lending rate (``OL``) and the
+        reserve rate (``RR``) are published beside it:
+        ``data("IR", "B.KPRA")`` returns the three, told apart by ``tenor``,
+        and ``data("IR", "B.KPRA.OL.R")`` one of them.
+
         Args:
             start: First period (see :meth:`data`).
             end: Last period, inclusive.
@@ -676,7 +729,9 @@ class NorgesBank(BaseClient):
         Returns:
             The observations (see :meth:`data`).
         """
-        return self.data("IR", f"{freq}.KPRA", start, end, last_n=last_n, tidy=tidy)
+        return self.data(
+            "IR", f"{freq}.{_POLICY_RATE}", start, end, last_n=last_n, tidy=tidy
+        )
 
     def nowa(
         self,
@@ -824,11 +879,23 @@ class NorgesBank(BaseClient):
         The first run writes the full extract (from ``start``). Later runs
         re-fetch from ``lookback_days`` before the earliest of the series'
         last stored dates, append new rows, overwrite revised values and keep
-        older history. An unchanged file is not touched. Use the same flow and
+        older history. A series the file does not hold yet, such as a currency
+        Norges Bank added since, is fetched from the file's first date (one
+        more request). An unchanged file is not touched. Use the same flow and
         key on every run. The update is wrapkit's ``update_frame``: the file
         is sorted by the dimensions and then the date, has the same bytes on
         every run, and a stored file with other columns (another flow's
         dimensions) raises ``wrapkit.incremental.SchemaChangeError``.
+
+        A new series is noticed by its values in the look-back window. One
+        that ended before the window is not, and nothing says so: after
+        widening the key, run once with the file's first date as ``start``.
+
+        Files of earlier versions: krone indices stored in kroner (``NOK per
+        I44``) get the unit ``index`` in every row. A file that holds the
+        overnight lending rate and the reserve rate beside the policy rate
+        goes on with the key ``B.KPRA``; the key of one rate is refused, as
+        the others would stop at an old date.
 
         Args:
             path: The CSV to create or update.
@@ -845,16 +912,26 @@ class NorgesBank(BaseClient):
         """
         path = Path(path)
         stored = path.exists() and path.stat().st_size > 0
-        if stored and start is None:
-            start = _lookback_start(path, lookback_days)
-        fresh = self.data(flow, key, start, end, tidy=True)
+        lookback = (
+            _lookback_start(path, lookback_days) if stored and start is None else None
+        )
+        fresh = self.data(
+            flow, key, start if lookback is None else lookback, end, tidy=True
+        )
         if fresh.empty:
             # Nothing fetched: no file on a first run, and a stored one is
             # left as it is.
             if stored:
                 _log.info("%s is up to date", path)
             return fresh
-        dims = [c for c in fresh.columns if c not in {"date", "value", "unit"}]
+        dims = _dimensions(fresh)
+        held = read_existing(path, fresh, ["value"], text_cols=dims)
+        # A file with other columns is left for update_frame to refuse.
+        if stored and set(held.columns) == set(fresh.columns):
+            _check_policy_rates(path, held, dims, self._key(flow, key))
+            if lookback is not None:
+                fresh = self._with_new_series(flow, fresh, held, lookback, end)
+            fresh = _with_index_unit(fresh, held)
         result = update_frame(
             path,
             fresh,
@@ -872,10 +949,177 @@ class NorgesBank(BaseClient):
             _log.info("Added or revised %d rows in %s", len(result.changes), path)
         return result.changes
 
+    def _with_new_series(
+        self,
+        flow: str,
+        fresh: pd.DataFrame,
+        held: pd.DataFrame,
+        lookback: dt.date,
+        end: str | dt.date | None,
+    ) -> pd.DataFrame:
+        """
+        This method adds the earlier rows of series that a stored file does not hold yet.
+
+        The look-back window is meant for series already stored; a new one is
+        fetched from the file's first date, with one request for all of them.
+
+        Args:
+            flow: The dataflow.
+            fresh: The tidy rows of the look-back window.
+            held: The stored tidy rows, with the same columns.
+            lookback: The first day of the look-back window.
+            end: Last period, inclusive.
+
+        Returns:
+            ``fresh``, with the whole period of each new series.
+        """
+        dims = _dimensions(fresh)
+        new = set(_series(fresh, dims)) - set(_series(held, dims))
+        first = _dates(held).min().date()
+        if not new or lookback <= first:
+            return fresh
+        # The new codes of each dimension; the answer can hold other
+        # combinations of them, which are left out below.
+        codes = zip(*new, strict=True)
+        key = ".".join("+".join(sorted(set(part))) for part in codes)
+        _log.info("Series new to the file, fetched from %s: %s", first, key)
+        whole = self.data(flow, key, first, end, tidy=True)
+        if whole.empty:
+            _log.warning(
+                "Series new to the file have rows from %s only, as %s sent nothing "
+                "for %s alone; run update_csv once with start='%s' to complete them",
+                lookback,
+                _SOURCE,
+                key,
+                first,
+            )
+            return fresh
+        wanted = [series in new for series in _series(whole, dims)]
+        return _merged(fresh, whole[wanted], dims)
+
 
 # --------------------------------------------------------------------------- #
 # Helpers
 # --------------------------------------------------------------------------- #
+def _dimensions(tidy: pd.DataFrame) -> list[str]:
+    """
+    This function returns a tidy frame's dimension columns.
+
+    Args:
+        tidy: The tidy rows.
+
+    Returns:
+        Every column but ``date``, ``value`` and ``unit``.
+    """
+    return [c for c in tidy.columns if c not in {"date", "value", "unit"}]
+
+
+def _dates(stored: pd.DataFrame) -> pd.Series:
+    """
+    This function reads the dates of a stored tidy extract.
+
+    Args:
+        stored: The stored rows, their dates as text.
+
+    Returns:
+        The dates (``NaT`` where there is none).
+    """
+    return pd.to_datetime(stored["date"], format="ISO8601", errors="coerce")
+
+
+def _series(tidy: pd.DataFrame, dims: list[str]) -> list[tuple[str, ...]]:
+    """
+    This function names the series of each row of a tidy frame.
+
+    Args:
+        tidy: The tidy rows.
+        dims: The dimension columns.
+
+    Returns:
+        The dimension codes of each row (empty text for a missing code).
+    """
+    codes = (tidy[d].astype("string").fillna("").tolist() for d in dims)
+    return list(zip(*codes, strict=True))
+
+
+def _merged(first: pd.DataFrame, then: pd.DataFrame, dims: list[str]) -> pd.DataFrame:
+    """
+    This function joins two sets of tidy rows, keeping the second where both hold a row.
+
+    Args:
+        first: Tidy rows.
+        then: Tidy rows with the same columns.
+        dims: The dimension columns.
+
+    Returns:
+        One row per series and date.
+    """
+    rows = pd.concat([first, then[first.columns]], ignore_index=True)
+    return rows.drop_duplicates(["date", *dims], keep="last", ignore_index=True)
+
+
+def _with_index_unit(fresh: pd.DataFrame, held: pd.DataFrame) -> pd.DataFrame:
+    """
+    This function adds the stored krone indices whose unit is in kroner, with the right unit.
+
+    Without them, a file of an earlier version would hold two units for one
+    series: the right one inside the look-back window and the old one before.
+
+    Args:
+        fresh: The fetched tidy rows.
+        held: The stored tidy rows, with the same columns.
+
+    Returns:
+        ``fresh``, with the corrected rows of the file it does not hold.
+    """
+    unit = held["unit"].astype("string").fillna("")
+    wrong = held[unit.str.contains(_OLD_INDEX_UNIT)]
+    if wrong.empty:
+        return fresh
+    right = wrong.assign(date=_dates(wrong), unit=INDEX_UNIT)
+    return _merged(right[fresh.columns], fresh, _dimensions(fresh))
+
+
+def _check_policy_rates(
+    path: Path, held: pd.DataFrame, dims: list[str], key: str
+) -> None:
+    """
+    This function refuses to update only some of the central bank rates a file holds.
+
+    ``policy_rate()`` returned the policy rate, the overnight lending rate and
+    the reserve rate up to version 0.2.0. Updating such a file with the key of
+    one of them would leave the others at an old date.
+
+    Args:
+        path: The stored CSV, for the message.
+        held: The stored tidy rows.
+        dims: The dimension columns in the key's order (the file's own order
+            can differ).
+        key: The key asked for.
+
+    Raises:
+        ValueError: If the file holds a rate of the policy-rate instrument
+            that the key leaves out.
+    """
+    if not {"instrument_type", "tenor"} <= set(dims):
+        return
+    parts = key.split(".")
+    place = dims.index("tenor")
+    asked = parts[place] if place < len(parts) else ""
+    if not asked:  # every tenor
+        return
+    stored = held.loc[held["instrument_type"].eq(_POLICY_INSTRUMENT), "tenor"]
+    if left := sorted(set(stored.dropna()) - set(asked.split("+"))):
+        msg = (
+            f"{path} also holds the rates with tenor {', '.join(left)}, which the "
+            f"key {key} leaves out (OL is the overnight lending rate, RR the reserve "
+            "rate; policy_rate() returned them too up to version 0.2.0). Use a key "
+            f"with every stored rate, such as {parts[0]}.{_POLICY_INSTRUMENT}, "
+            "or delete the file and fetch it again."
+        )
+        raise ValueError(msg)
+
+
 def _flow(flow: str) -> sdmx.FlowRef:
     """
     This function parses a dataflow reference; a bare id belongs to Norges Bank.
@@ -1027,8 +1271,8 @@ def _lookback_start(path: Path, days: int) -> dt.date | None:
     if not {"date", "value"} <= set(stored.columns):
         msg = f"{path} is not a tidy extract (it needs date and value columns)."
         raise ValueError(msg)
-    dims = [c for c in stored.columns if c not in {"date", "value", "unit"}]
-    dates = pd.to_datetime(stored["date"], format="ISO8601", errors="coerce")
+    dims = _dimensions(stored)
+    dates = _dates(stored)
     if dates.isna().all():
         return None
     last = dates.groupby([stored[d] for d in dims]).max() if dims else dates.max()

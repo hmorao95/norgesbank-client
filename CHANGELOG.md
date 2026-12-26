@@ -7,8 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `policy_rate()` and the `policy-rate` command return the policy rate alone,
+  one row per date. Since 0.1.0 they asked for `IR/{freq}.KPRA`, which also holds
+  the overnight lending rate and the reserve rate: three rows per date, the
+  overnight lending rate first, told apart only by `tenor`. They now ask for
+  `IR/{freq}.KPRA.SD.R`. For all three rates use `data("IR", "B.KPRA")` or
+  `norgesbank data IR B.KPRA`.
+
+  **Check files saved from them.** The rows are right, but there are three per
+  date: keep those with `tenor` `SD`, or delete the file and fetch it again, and
+  update it with the key `B.KPRA.SD.R` from then on. A tidy file with the three
+  rates still updates with `update_csv(path, "IR", "B.KPRA")`. With the key of one
+  rate, `update_csv` now raises `ValueError` on such a file, instead of leaving
+  the other two at an old date.
+- In the tidy shape, the krone indices `I44` (import-weighted) and `TWI`
+  (trade-weighted), which come with `exchange_rates()` without currencies and
+  with keys such as `B..NOK.SP`, have the unit `index`. Since 0.1.0 it read
+  `NOK per I44` and `NOK per TWI`, as if they were currencies. The values were
+  right. The next `update_csv` corrects the unit in every stored row (and counts
+  those rows as revised); fetch other saved files again, or replace the unit in
+  them.
+- `update_csv` fetches a series that is new to the file from the file's first
+  date. Since 0.1.0 it got the look-back window only (30 days by default), without
+  a warning, when every series in the file was still being published: a currency
+  that Norges Bank adds with its history, or a key with more currencies. This
+  takes one more request, on the run in which the series appears. A new series
+  that ended before the look-back window is still not noticed.
+
+  **Check files with an open key** (`B..NOK.SP`), or whose key has grown. Rows
+  missed by an earlier version are not added on their own, as the file already
+  holds the series: run `update_csv` once with the file's first date as `start`.
+- `codes(flow, attribute, with_data=True)` raises `ValueError`. It returned an
+  empty table, as if no code had data: the service answers this for dimensions
+  only.
+- A mapping key is checked as a text key is: `data(flow, {})` asks for every series
+  (in a dataflow of three dimensions the address lost the dataflow and the request
+  failed), and a code such as `"USD,EUR"` raises `ValueError` instead of returning
+  an empty frame.
+- An empty selection raises `ValueError`: `exchange_rates([])`, and an empty list
+  in a mapping key, such as `{"base_cur": []}`. They returned every currency;
+  pass `None` for that.
+- Observations that are text (names, ISINs or dates, in a few dataflows) are
+  reported with a warning in the log. `obs_value` holds numbers, so they are
+  missing there, as before.
+- Tables printed on the command line no longer have a blank line after every row
+  when the output is redirected to a file on Windows, nor one at the end.
+- The documentation says that `locale` sets the labels of the data only: the names
+  in `dataflows()`, `dimensions()` and `codes()` are English.
+
 ### Changed
 
+- The development lock file moves to wrapkit 0.11.8. The supported range is the
+  same (`wrapkit>=0.11,<0.12`).
 - `update_csv` runs on wrapkit's shared update, `wrapkit.incremental.update_frame`,
   instead of chaining `read_existing`, `select_new`, `upsert` and
   `write_frame` itself. What it adds, keeps and returns is unchanged (the

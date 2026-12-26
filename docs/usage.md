@@ -4,7 +4,7 @@
 ```python
 from norgesbank import NorgesBank
 
-with NorgesBank() as nb:  # NorgesBank(locale="no") for Norwegian labels
+with NorgesBank() as nb:  # NorgesBank(locale="no") for Norwegian data labels
     # What is there
     nb.dataflows()  # agency, flow, version, name, structure
     nb.dimensions("EXR")  # FREQ, BASE_CUR, QUOTE_CUR, TENOR
@@ -21,7 +21,8 @@ with NorgesBank() as nb:  # NorgesBank(locale="no") for Norwegian labels
 
     # Shortcuts
     nb.exchange_rates("USD+EUR+JPY", start="2024", tidy=True)
-    nb.policy_rate(start="2020")  # the sight deposit rate
+    nb.policy_rate(start="2020")  # the sight deposit rate, one row per date
+    nb.data("IR", "B.KPRA", start="2020")  # plus overnight lending and reserve rates
     nb.nowa(last_n=5)
 
     # Files
@@ -42,14 +43,24 @@ What the arguments mean:
 - `start` and `end` take `2024`, `2024-Q2`, `2024-06`, `2024-06-03` or a
   `datetime.date`; both are inclusive.
 - `first_n` / `last_n` keep the first or last observations of each series.
+- `with_data=True` in `codes` works for dimensions, not for attributes: the
+  service does not say which attribute codes have data.
+- `locale` sets the language of the labels in `data` and the shortcuts. The
+  names in `dataflows`, `dimensions` and `codes` are English either way, and
+  `search` looks through those.
 
 ## Shortcuts
 
 | Method | Request | Notes |
 |---|---|---|
-| `exchange_rates(currencies, start, end, freq="B")` | `EXR/{freq}.{currencies}.NOK.SP` | NOK per unit of the base currency; some (JPY, SEK, DKK, ...) per 100 units (`unit_mult` 2) |
-| `policy_rate(start, end, freq="B")` | `IR/{freq}.KPRA` | the key policy rate (sight deposit rate) |
+| `exchange_rates(currencies, start, end, freq="B")` | `EXR/{freq}.{currencies}.NOK.SP` | NOK per unit of the base currency; some (JPY, SEK, DKK, ...) per 100 units (`unit_mult` 2). Without `currencies` the two index numbers of the krone come along: `I44` (import-weighted) and `TWI` (trade-weighted) |
+| `policy_rate(start, end, freq="B")` | `IR/{freq}.KPRA.SD.R` | the key policy rate (sight deposit rate), alone |
 | `nowa(start, end, freq="B")` | `SHORT_RATES/{freq}.NOWA` | every NOWA series of the frequency |
+
+The dataflow `IR` holds two more rates beside the policy rate (`tenor` `SD`):
+the overnight lending rate (`OL`) and the reserve rate (`RR`).
+`data("IR", "B.KPRA")` returns the three, told apart by `tenor`, and
+`data("IR", "B.KPRA.OL.R")` one of them.
 
 Government bond and bill yields and the other dataflows are reached through
 `data()`: list them with `dataflows()` and their codes with `dimensions()`
@@ -65,7 +76,7 @@ and `codes()`.
 | `freq`, `freq_label`, `base_cur`, `base_cur_label`, ... | each dimension's code and label, as text |
 | `time_period` | the period as published |
 | `date` | the period's first day (`datetime64[ns]`) |
-| `obs_value` | float |
+| `obs_value` | float; an observation that is text (a name, an ISIN or a date, in a few dataflows) is missing here, with a warning in the log |
 | `decimals`, `calculated`, `unit_mult`, `unit_mult_label`, `collection`, ... | the attributes, as text |
 
 Rows are sorted by key, then date. `labels=False` leaves the label columns
@@ -80,8 +91,8 @@ out.
 `tidy=True` returns `date`, the key's dimensions (string codes), `value`
 (float) and `unit`. `unit` is `UNIT_MEASURE` with `UNIT_MULT` folded in where
 the dataflow has them (`R`, `V millions`); for exchange rates it reads
-`NOK per USD` or `NOK per 100 JPY`. Rows are sorted by the dimensions, then
-date.
+`NOK per USD` or `NOK per 100 JPY`, and `index` for the krone indices `I44`
+and `TWI`. Rows are sorted by the dimensions, then date.
 
 ### Polars
 
@@ -94,11 +105,26 @@ With the extra installed (`pip install "norgesbank-client[polars]"`),
 whole extract (from `start`, if given). Later runs re-fetch from
 `lookback_days` (30 by default) before the earliest of the series' last
 stored dates, append new rows, overwrite revised values and keep the rest.
-An unchanged file is not touched. It returns the rows added or revised.
+A series the file does not hold yet, such as a currency Norges Bank added
+since, is fetched from the file's first date, with one more request; with a
+`start` of your own every series is fetched from there. An unchanged file is
+not touched. It returns the rows added or revised.
+
+A new series is noticed by its values in the window fetched: one that ended before
+that window (a currency withdrawn years ago, added by a wider key) is not, and
+nothing says so. After widening the key, run `update_csv` once with the file's
+first date as `start`.
+
 The update is wrapkit's `update_frame`: the file is sorted by the dimensions
 and then the date, and the same data gives the same bytes on every run. A
 stored file with other columns than the fetched rows (another flow) raises
 `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
+
+For the policy rate alone, use the key `B.KPRA.SD.R` of the dataflow `IR`. A
+file that also holds the overnight lending rate and the reserve rate (as
+`policy_rate(tidy=True)` returned them up to version 0.2.0) goes on with the key
+`B.KPRA`; the key of one rate raises `ValueError`, as the other two would stop
+at an old date.
 
 ## Cache
 
@@ -150,6 +176,7 @@ norgesbank data EXR B..NOK.SP --start 2024 --tidy --out rates.parquet
 # Shortcuts
 norgesbank exchange-rates USD+EUR --start 2024 --tidy
 norgesbank policy-rate --start 2020
+norgesbank data IR B.KPRA --start 2020  # plus overnight lending and reserve rates
 norgesbank nowa --last-n 5
 
 # Keep a tidy CSV current
@@ -167,7 +194,8 @@ or redirected on Windows is UTF-8.
 
 The library logs to the `norgesbank` logger and stays silent until you
 attach a handler: each request and its HTTP status at `DEBUG`, one summary
-per fetch, export or update at `INFO`.
+per fetch, export or update at `INFO`, and a `WARNING` for observations that are
+text or a new series that could not be completed.
 
 ```python
 import logging

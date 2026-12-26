@@ -32,6 +32,7 @@ from tests.conftest import (
     BASE,  # For the API root
     add_route,  # For serving fixture answers
     fixture,  # For reading fixture files
+    policy_rates,  # For answers holding some of the policy rates
 )
 
 EXR_KEY = "B.USD+JPY.NOK.SP"
@@ -307,12 +308,29 @@ def test_exchange_rates_all_currencies(nb, mocked):
     assert mocked.calls[0].request.url.startswith(f"{BASE}/data/EXR/M..NOK.SP?")
 
 
+@pytest.mark.parametrize("currencies", [[], "", pd.Series([], dtype=str)])
+def test_exchange_rates_refuses_an_empty_selection(nb, mocked, currencies):
+    """This function checks that an empty selection of currencies is not read as all of them."""
+    add_route("data/EXR/B..NOK.SP", "exr_daily.csv")
+    with pytest.raises(ValueError, match="names no currency"):
+        nb.exchange_rates(currencies)
+
+
 def test_policy_rate(nb, mocked):
-    """This function checks policy rate."""
+    """This function checks that the policy rate comes alone, one row per date."""
     add_route("data/IR/B.KPRA", "ir_policy.csv")
+    add_route("data/IR/B.KPRA.SD.R", policy_rates("SD"))
     frame = nb.policy_rate(last_n=2)
+    assert frame["key"].unique().tolist() == ["B.KPRA.SD.R"]
     assert frame["obs_value"].tolist() == [4.0, 4.0]
     assert frame.loc[0, "instrument_type_label"] == "Key policy rate"
+    # The overnight lending rate and the reserve rate stay reachable.
+    rates = nb.data("IR", "B.KPRA", tidy=True)
+    assert rates.groupby("tenor")["value"].first().to_dict() == {
+        "OL": 5.0,
+        "RR": 3.0,
+        "SD": 4.0,
+    }
 
 
 # -- structure -----------------------------------------------------------------
@@ -433,6 +451,27 @@ def test_codes_with_data(nb, mocked):
     ]
 
 
+def test_codes_with_data_refuses_an_attribute(nb, mocked):
+    """This function checks that an attribute, for which the service lists no codes with data, is refused."""
+    add_route("dataflow/NB/EXR/latest", "structure_exr.xml")
+    add_route("availableconstraint/NB,EXR/all", "available_exr.xml")
+    with pytest.raises(ValueError, match="'unit_mult' is an attribute"):
+        nb.codes("EXR", "unit_mult", with_data=True)
+    assert len(mocked.calls) == 1  # the structure only
+
+
+def test_mapping_key_is_checked_like_a_text_key(nb, mocked):
+    """This function checks that an open mapping asks for all series and one with a wrong code is refused."""
+    add_route("dataflow/NB/EXR/latest", "structure_exr.xml")
+    add_route("data/EXR/...", "exr_daily.csv")
+    add_route("data/EXR/B.USD,JPY..", "No Results Found", status=404)
+    add_route("data/EXR/all", "exr_daily.csv")
+    assert len(nb.data("EXR", {})) == 4
+    assert urlsplit(mocked.calls[-1].request.url).path == "/api/data/EXR/all"
+    with pytest.raises(ValueError, match="not a series key"):
+        nb.data("EXR", {"freq": "B", "base_cur": "USD,JPY"})
+
+
 def test_build_key_and_mapping_key(nb, mocked):
     """This function checks build key and mapping key."""
     add_route("dataflow/NB/EXR/latest", "structure_exr.xml")
@@ -445,6 +484,16 @@ def test_build_key_and_mapping_key(nb, mocked):
     assert len(nb.data("EXR", {"freq": "B", "base_cur": "USD+JPY", "tenor": "SP"})) == 4
     with pytest.raises(ValueError, match="Unknown dimension"):
         nb.build_key("EXR", {"currency": "USD"})
+
+
+@pytest.mark.parametrize("codes", [[], (), pd.Series([], dtype=str), iter([])])
+def test_mapping_key_refuses_an_empty_selection(nb, mocked, codes):
+    """This function checks that an empty list of codes in a mapping is not read as every code."""
+    add_route("dataflow/NB/EXR/latest", "structure_exr.xml")
+    add_route("data/EXR/B...", "exr_daily.csv")
+    with pytest.raises(ValueError, match=r"base_cur=.* names no code"):
+        nb.data("EXR", {"freq": "B", "base_cur": codes})
+    assert nb.build_key("EXR", {"freq": "B", "base_cur": None}) == "B..."
 
 
 def test_availability_xml(nb, mocked):
@@ -662,6 +711,190 @@ def test_update_csv_no_dates(nb, mocked, tmp_path):
     add_route("data/EXR/all", "exr_daily.csv")
     nb.update_csv(path, "EXR")
     assert "startPeriod" not in _sent(mocked)
+
+
+EXR_COLUMNS = "date,freq,base_cur,quote_cur,tenor,value,unit"
+
+
+def _exr_answer(*rows):
+    """This function returns an exchange-rate answer holding (frequency, currency, date, value) rows."""
+    head = fixture("exr_daily.csv").splitlines()[0]
+    lines = [
+        f"dataflow,NB:EXR(1.0): Exchange rates,I,{freq}: x,{code}: x,NOK: x,SP: Spot,{day},{value},4,false,0: Units,C: x"
+        for freq, code, day, value in rows
+    ]
+    return "\n".join([head, *lines]) + "\n"
+
+
+def _write_exr(path, *rows):
+    """This function stores a tidy extract of (currency, date, value, unit) business-day rows."""
+    lines = [f"{day},B,{code},NOK,SP,{value},{unit}" for code, day, value, unit in rows]
+    path.write_text("\n".join([EXR_COLUMNS, *lines]) + "\n", encoding="utf-8")
+
+
+def _dates_by_currency(path):
+    """This function returns the stored dates of each currency."""
+    stored = pd.read_csv(path)
+    return stored.groupby("base_cur")["date"].apply(list).to_dict()
+
+
+def test_update_csv_fetches_a_new_series_from_the_files_start(nb, mocked, tmp_path):
+    """This function checks that a series new to the file does not get the look-back window only."""
+    path = tmp_path / "rates.csv"
+    _write_exr(
+        path,
+        ("USD", "2026-01-05", 10.1, "NOK per USD"),
+        ("USD", "2026-03-31", 10.2, "NOK per USD"),
+    )
+    add_route(
+        "data/EXR/.USD+EUR+VND.NOK.SP",
+        _exr_answer(
+            ("B", "USD", "2026-03-31", 10.2),
+            ("B", "VND", "2026-03-31", 0.4),
+            ("M", "EUR", "2026-03", 11.5),
+        ),
+        params={**CSV_EN, "startPeriod": "2026-03-01"},
+    )
+    # The codes of the two new series, combined: the answer also holds others.
+    add_route(
+        "data/EXR/B+M.EUR+VND.NOK.SP",
+        _exr_answer(
+            ("B", "VND", "2026-01-05", 0.3),
+            ("B", "VND", "2026-03-31", 0.4),
+            ("M", "EUR", "2026-02", 11.4),
+            ("M", "EUR", "2026-03", 11.5),
+            ("M", "VND", "2026-02", 0.35),
+        ),
+        params={**CSV_EN, "startPeriod": "2026-01-05"},
+    )
+    changed = nb.update_csv(path, "EXR", ".USD+EUR+VND.NOK.SP")
+    assert _dates_by_currency(path) == {
+        "EUR": ["2026-02-01", "2026-03-01"],
+        "USD": ["2026-01-05", "2026-03-31"],
+        "VND": ["2026-01-05", "2026-03-31"],
+    }
+    assert len(changed) == 4
+    # The file now holds the three series: one request is enough again.
+    before = len(mocked.calls)
+    mocked.replace(
+        responses.GET,
+        f"{BASE}/data/EXR/.USD+EUR+VND.NOK.SP",
+        body=_exr_answer(("B", "USD", "2026-03-31", 10.2)),
+        content_type="text/csv",
+    )
+    assert nb.update_csv(path, "EXR", ".USD+EUR+VND.NOK.SP").empty
+    assert len(mocked.calls) == before + 1
+
+
+@pytest.mark.parametrize(
+    ("first", "start"),
+    [("2026-03-30", None), ("2026-01-05", "2026-03")],
+)
+def test_update_csv_new_series_inside_the_fetched_period(
+    nb, mocked, tmp_path, first, start
+):
+    """This function checks that nothing more is asked when the period fetched reaches back far enough, or was given."""
+    path = tmp_path / "rates.csv"
+    _write_exr(
+        path,
+        ("USD", first, 10.1, "NOK per USD"),
+        ("USD", "2026-03-31", 10.2, "NOK per USD"),
+    )
+    add_route(
+        "data/EXR/B..NOK.SP",
+        _exr_answer(("B", "USD", "2026-03-31", 10.2), ("B", "VND", "2026-03-31", 0.4)),
+    )
+    assert len(nb.update_csv(path, "EXR", "B..NOK.SP", start)) == 1
+    assert len(mocked.calls) == 1
+
+
+def test_update_csv_new_series_without_an_answer_of_its_own(
+    nb, mocked, tmp_path, caplog
+):
+    """This function checks that a new series which cannot be completed is named in a warning."""
+    path = tmp_path / "rates.csv"
+    _write_exr(
+        path,
+        ("USD", "2026-01-05", 10.1, "NOK per USD"),
+        ("USD", "2026-03-31", 10.2, "NOK per USD"),
+    )
+    add_route(
+        "data/EXR/B..NOK.SP",
+        _exr_answer(("B", "USD", "2026-03-31", 10.2), ("B", "VND", "2026-03-31", 0.4)),
+    )
+    add_route("data/EXR/B.VND.NOK.SP", "No Results Found", status=404)
+    with caplog.at_level("WARNING", logger="norgesbank"):
+        assert len(nb.update_csv(path, "EXR", "B..NOK.SP")) == 1
+    assert "B.VND.NOK.SP" in caplog.text
+    assert "start='2026-01-05'" in caplog.text
+
+
+@pytest.mark.parametrize("start", [None, "2026-03"])
+def test_update_csv_corrects_the_unit_of_stored_krone_indices(
+    nb, mocked, tmp_path, start
+):
+    """This function checks that a file with ``NOK per I44`` does not end up with two units for one series."""
+    path = tmp_path / "rates.csv"
+    _write_exr(
+        path,
+        ("I44", "2026-01-05", 110.123, "NOK per I44"),
+        ("I44", "2026-03-31", 111.0, "NOK per I44"),
+        ("USD", "2026-01-05", 10.1, "NOK per USD"),
+        ("USD", "2026-03-31", 10.2, "NOK per USD"),
+    )
+    add_route(
+        "data/EXR/B..NOK.SP",
+        _exr_answer(
+            ("B", "I44", "2026-03-31", 111.0), ("B", "USD", "2026-03-31", 10.2)
+        ),
+    )
+    changed = nb.update_csv(path, "EXR", "B..NOK.SP", start)
+    assert changed["unit"].tolist() == ["index", "index"]
+    stored = pd.read_csv(path)
+    assert stored["unit"].tolist() == ["index", "index", "NOK per USD", "NOK per USD"]
+    assert stored["value"].tolist() == [110.123, 111.0, 10.1, 10.2]
+    assert nb.update_csv(path, "EXR", "B..NOK.SP", start).empty
+
+
+def test_update_csv_file_with_three_policy_rates(nb, mocked, tmp_path):
+    """This function checks a file saved when policy_rate() returned three rates: all go on, or the key is refused."""
+    path = tmp_path / "policy.csv"
+    add_route("data/IR/B.KPRA", "ir_policy.csv")
+    add_route("data/IR/B.KPRA.SD.R", policy_rates("SD"))
+    nb.data("IR", "B.KPRA", tidy=True).iloc[[0, 2, 4]].to_csv(path, index=False)
+    written = path.read_bytes()
+    for start in (None, "2026"):
+        with pytest.raises(ValueError, match=r"also holds .* OL, RR.*delete"):
+            nb.update_csv(path, "IR", "B.KPRA.SD.R", start)
+    assert path.read_bytes() == written
+
+    # The key of all three goes on with all three.
+    changed = nb.update_csv(path, "IR", "B.KPRA")
+    assert changed["tenor"].tolist() == ["OL", "RR", "SD"]
+    assert pd.read_csv(path).groupby("date").size().tolist() == [3, 3]
+
+
+def test_update_csv_policy_rates_in_a_file_with_another_column_order(
+    nb, mocked, tmp_path
+):
+    """This function checks that the key is compared by the dimensions' order, not by the file's columns."""
+    path = tmp_path / "policy.csv"
+    add_route("data/IR/B.KPRA", "ir_policy.csv")
+    add_route("data/IR/B.KPRA.SD.R", policy_rates("SD"))
+    rates = nb.data("IR", "B.KPRA", tidy=True).iloc[[0, 2, 4]]
+    rates[["tenor", *rates.columns.drop("tenor")]].to_csv(path, index=False)
+    with pytest.raises(ValueError, match="also holds the rates with tenor OL, RR,"):
+        nb.update_csv(path, "IR", "B.KPRA.SD.R")
+    assert len(nb.update_csv(path, "IR", "B.KPRA")) == 3
+
+
+def test_update_csv_file_with_the_policy_rate_alone(nb, mocked, tmp_path):
+    """This function checks that a file holding the policy rate alone is updated with its key."""
+    path = tmp_path / "policy.csv"
+    add_route("data/IR/B.KPRA.SD.R", policy_rates("SD"))
+    nb.policy_rate(tidy=True).head(1).to_csv(path, index=False)
+    assert len(nb.update_csv(path, "IR", "B.KPRA.SD.R")) == 1
+    assert pd.read_csv(path)["date"].tolist() == ["2026-01-05", "2026-01-06"]
 
 
 @pytest.mark.parametrize(

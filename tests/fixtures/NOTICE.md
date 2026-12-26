@@ -15,7 +15,7 @@ would be changed content, so none are committed.
 | File | Imitates |
 |---|---|
 | `exr_daily.csv` | `data/EXR/B.USD+JPY.NOK.SP?format=sdmx-csv` (JPY quoted per 100) |
-| `ir_policy.csv` | `data/IR/B.KPRA?format=sdmx-csv` (the policy rate) |
+| `ir_policy.csv` | `data/IR/B.KPRA?format=sdmx-csv` (the policy rate, `SD`, with the overnight lending rate, `OL`, and the reserve rate, `RR`) |
 | `nowa.csv` | `data/SHORT_RATES/B.NOWA?format=sdmx-csv` (rate and volume) |
 | `dataflows.xml` | `dataflow/all/all/latest?detail=allstubs` |
 | `structure_exr.xml` | `dataflow/NB/EXR/latest?references=descendants` |
