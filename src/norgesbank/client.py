@@ -912,7 +912,7 @@ class NorgesBank(BaseClient):
         held = read_existing(path, fresh, ["value"], text_cols=dims)
         # A file with other columns is left for update_frame to refuse.
         if stored and set(held.columns) == set(fresh.columns):
-            _check_policy_rates(path, held, self._key(flow, key))
+            _check_policy_rates(path, held, dims, self._key(flow, key))
             if lookback is not None:
                 fresh = self._with_new_series(flow, fresh, held, lookback, end)
             fresh = _with_index_unit(fresh, held)
@@ -1064,7 +1064,9 @@ def _with_index_unit(fresh: pd.DataFrame, held: pd.DataFrame) -> pd.DataFrame:
     return _merged(right[fresh.columns], fresh, _dimensions(fresh))
 
 
-def _check_policy_rates(path: Path, held: pd.DataFrame, key: str) -> None:
+def _check_policy_rates(
+    path: Path, held: pd.DataFrame, dims: list[str], key: str
+) -> None:
     """
     This function refuses to update only some of the central bank rates a file holds.
 
@@ -1075,16 +1077,18 @@ def _check_policy_rates(path: Path, held: pd.DataFrame, key: str) -> None:
     Args:
         path: The stored CSV, for the message.
         held: The stored tidy rows.
+        dims: The dimension columns in the key's order (the file's own order
+            can differ).
         key: The key asked for.
 
     Raises:
         ValueError: If the file holds a rate of the policy-rate instrument
             that the key leaves out.
     """
-    if not {"instrument_type", "tenor"} <= set(held.columns):
+    if not {"instrument_type", "tenor"} <= set(dims):
         return
     parts = key.split(".")
-    place = _dimensions(held).index("tenor")
+    place = dims.index("tenor")
     asked = parts[place] if place < len(parts) else ""
     if not asked:  # every tenor
         return

@@ -864,6 +864,20 @@ def test_update_csv_file_with_three_policy_rates(nb, mocked, tmp_path):
     assert pd.read_csv(path).groupby("date").size().tolist() == [3, 3]
 
 
+def test_update_csv_policy_rates_in_a_file_with_another_column_order(
+    nb, mocked, tmp_path
+):
+    """This function checks that the key is compared by the dimensions' order, not by the file's columns."""
+    path = tmp_path / "policy.csv"
+    add_route("data/IR/B.KPRA", "ir_policy.csv")
+    add_route("data/IR/B.KPRA.SD.R", policy_rates("SD"))
+    rates = nb.data("IR", "B.KPRA", tidy=True).iloc[[0, 2, 4]]
+    rates[["tenor", *rates.columns.drop("tenor")]].to_csv(path, index=False)
+    with pytest.raises(ValueError, match="also holds the rates with tenor OL, RR,"):
+        nb.update_csv(path, "IR", "B.KPRA.SD.R")
+    assert len(nb.update_csv(path, "IR", "B.KPRA")) == 3
+
+
 def test_update_csv_file_with_the_policy_rate_alone(nb, mocked, tmp_path):
     """This function checks that a file holding the policy rate alone is updated with its key."""
     path = tmp_path / "policy.csv"
