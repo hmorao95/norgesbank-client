@@ -887,6 +887,10 @@ class NorgesBank(BaseClient):
         every run, and a stored file with other columns (another flow's
         dimensions) raises ``wrapkit.incremental.SchemaChangeError``.
 
+        A new series is noticed by its values in the look-back window. One
+        that ended before the window is not, and nothing says so: after
+        widening the key, run once with the file's first date as ``start``.
+
         Files of earlier versions: krone indices stored in kroner (``NOK per
         I44``) get the unit ``index`` in every row. A file that holds the
         overnight lending rate and the reserve rate beside the policy rate

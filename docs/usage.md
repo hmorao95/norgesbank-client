@@ -109,6 +109,12 @@ A series the file does not hold yet, such as a currency Norges Bank added
 since, is fetched from the file's first date, with one more request; with a
 `start` of your own every series is fetched from there. An unchanged file is
 not touched. It returns the rows added or revised.
+
+A new series is noticed by its values in the window fetched: one that ended before
+that window (a currency withdrawn years ago, added by a wider key) is not, and
+nothing says so. After widening the key, run `update_csv` once with the file's
+first date as `start`.
+
 The update is wrapkit's `update_frame`: the file is sorted by the dimensions
 and then the date, and the same data gives the same bytes on every run. A
 stored file with other columns than the fetched rows (another flow) raises

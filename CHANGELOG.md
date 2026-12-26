@@ -17,10 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `norgesbank data IR B.KPRA`.
 
   **Check files saved from them.** The rows are right, but there are three per
-  date: keep those with `tenor` `SD`, or delete the file and fetch it again. A
-  tidy file with the three rates still updates with
-  `update_csv(path, "IR", "B.KPRA")`. With the key of one rate, `update_csv` now
-  raises `ValueError`, instead of leaving the other two at an old date.
+  date: keep those with `tenor` `SD`, or delete the file and fetch it again, and
+  update it with the key `B.KPRA.SD.R` from then on. A tidy file with the three
+  rates still updates with `update_csv(path, "IR", "B.KPRA")`. With the key of one
+  rate, `update_csv` now raises `ValueError` on such a file, instead of leaving
+  the other two at an old date.
 - In the tidy shape, the krone indices `I44` (import-weighted) and `TWI`
   (trade-weighted), which come with `exchange_rates()` without currencies and
   with keys such as `B..NOK.SP`, have the unit `index`. Since 0.1.0 it read
@@ -32,7 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   date. Since 0.1.0 it got the look-back window only (30 days by default), without
   a warning, when every series in the file was still being published: a currency
   that Norges Bank adds with its history, or a key with more currencies. This
-  takes one more request, on the run in which the series appears.
+  takes one more request, on the run in which the series appears. A new series
+  that ended before the look-back window is still not noticed.
 
   **Check files with an open key** (`B..NOK.SP`), or whose key has grown. Rows
   missed by an earlier version are not added on their own, as the file already
