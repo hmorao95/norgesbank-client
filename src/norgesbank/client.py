@@ -471,9 +471,21 @@ class NorgesBank(BaseClient):
 
         Returns:
             The key, such as ``B.USD+EUR.NOK.SP``.
+
+        Raises:
+            ValueError: If a list of codes is empty, or the dataflow has no
+                such dimension.
         """
+        codes = dict(values or {})
+        for dim, value in codes.items():
+            if value is None or isinstance(value, str):
+                continue
+            codes[dim] = sdmx.codes_text(value)
+            if not codes[dim]:
+                msg = f"{dim}={value!r} names no code; pass None for any."
+                raise ValueError(msg)
         spec = self.structure(flow)
-        return sdmx.build_key([d.id for d in spec.dimensions], dict(values or {}))
+        return sdmx.build_key([d.id for d in spec.dimensions], codes)
 
     def availability(
         self, flow: str, key: str | Mapping[str, object] | None = None

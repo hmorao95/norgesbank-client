@@ -486,6 +486,16 @@ def test_build_key_and_mapping_key(nb, mocked):
         nb.build_key("EXR", {"currency": "USD"})
 
 
+@pytest.mark.parametrize("codes", [[], (), pd.Series([], dtype=str), iter([])])
+def test_mapping_key_refuses_an_empty_selection(nb, mocked, codes):
+    """This function checks that an empty list of codes in a mapping is not read as every code."""
+    add_route("dataflow/NB/EXR/latest", "structure_exr.xml")
+    add_route("data/EXR/B...", "exr_daily.csv")
+    with pytest.raises(ValueError, match=r"base_cur=.* names no code"):
+        nb.data("EXR", {"freq": "B", "base_cur": codes})
+    assert nb.build_key("EXR", {"freq": "B", "base_cur": None}) == "B..."
+
+
 def test_availability_xml(nb, mocked):
     """This function checks availability xml."""
     add_route("availableconstraint/NB,EXR/B.USD.NOK.SP", "available_exr.xml")

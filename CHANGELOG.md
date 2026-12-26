@@ -44,8 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (in a dataflow of three dimensions the address lost the dataflow and the request
   failed), and a code such as `"USD,EUR"` raises `ValueError` instead of returning
   an empty frame.
-- `exchange_rates([])`, or any other empty selection, raises `ValueError`. It
-  returned every currency; pass `None` for that.
+- An empty selection raises `ValueError`: `exchange_rates([])`, and an empty list
+  in a mapping key, such as `{"base_cur": []}`. They returned every currency;
+  pass `None` for that.
 - Observations that are text (names, ISINs or dates, in a few dataflows) are
   reported with a warning in the log. `obs_value` holds numbers, so they are
   missing there, as before.
